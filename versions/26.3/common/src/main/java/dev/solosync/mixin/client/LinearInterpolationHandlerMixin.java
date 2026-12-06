@@ -4,6 +4,7 @@ import dev.solosync.client.SoloSyncClientRuntime;
 import dev.solosync.core.SoloSyncConfig;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.AbstractInterpolationHandler;
+import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LinearInterpolationHandler;
 import net.minecraft.world.entity.PositionPath;
@@ -48,6 +49,11 @@ public abstract class LinearInterpolationHandlerMixin extends AbstractInterpolat
             return;
         }
         SoloSyncConfig cfg = SoloSyncConfig.get();
+        // 保护展示实体（Display）的自定义 teleport_duration，不被单人零刻同步压扁（MC-295859）
+        if (cfg.fixDisplayEntityInterpolationSync && this.entity instanceof Display) {
+            this.interpolationSteps = this.solosync$originalSteps;
+            return;
+        }
         int baseSteps = this.solosync$originalSteps;
         if (cfg.vehicleZeroExtraLerp
                 && (this.entity instanceof AbstractMinecart || this.entity instanceof AbstractBoat)

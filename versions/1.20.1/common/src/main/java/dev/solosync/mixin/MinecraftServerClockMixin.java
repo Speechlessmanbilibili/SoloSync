@@ -1,26 +1,47 @@
 package dev.solosync.mixin;
 
 import dev.solosync.access.MinecraftServerClockAccessor;
+import dev.solosync.core.TickLockstepController;
+import net.minecraft.Util;
 import net.minecraft.server.MinecraftServer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import java.util.function.BooleanSupplier;
 
 /**
- * 1.20.1 MinecraftServer 调度截止时间补偿 Mixin。
+ * 1.20.1 MinecraftServer 调度截止时间补偿与超低延迟模式空闲等待唤醒 Mixin。
  * 1.20.1 原版调度时间戳 nextTickTime 采用毫秒精度，内部保留亚毫秒余数防止短等待截断漂移。
  */
 @Mixin(MinecraftServer.class)
 public abstract class MinecraftServerClockMixin implements MinecraftServerClockAccessor {
 
+    /** 超低延迟唤醒退出 waitUntilNextTick 时单次排空服务端待处理任务的最大步数上限 */
+    private static final int MAX_ULL_DRAIN_TASKS = 1024;
+
     @Shadow
     private long nextTickTime;
+
+    @Shadow
+    protected abstract boolean pollTask();
 
     @Unique
     private long solosync$pendingCompensateNanos = 0L;
 
+    @Unique
+    private boolean solosync$inWaitUntilNextTick = false;
+
+    @Unique
+    private boolean solosync$wokeForUltraLowLatency = false;
+
     @Override
     public void solosync$compensateTickDeadlineNanos(long waitedNanos) {
+        this.solosync$inWaitUntilNextTick = false;
         if (waitedNanos <= 0L) {
             return;
         }
@@ -29,6 +50,46 @@ public abstract class MinecraftServerClockMixin implements MinecraftServerClockA
         if (waitedMs > 0L) {
             this.nextTickTime += waitedMs;
             this.solosync$pendingCompensateNanos -= waitedMs * 1_000_000L;
+        }
+    }
+
+    @Inject(method = "tickServer", at = @At("HEAD"))
+    private void solosync$clearWaitFlagBeforeTick(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
+        this.solosync$inWaitUntilNextTick = false;
+    }
+
+    @Inject(method = "waitUntilNextTick", at = @At("HEAD"))
+    private void solosync$enterWaitUntilNextTick(CallbackInfo ci) {
+        this.solosync$inWaitUntilNextTick = true;
+        this.solosync$wokeForUltraLowLatency = false;
+    }
+
+    @Inject(method = "haveTime", at = @At("HEAD"), cancellable = true)
+    private void solosync$wakeOnUltraLowLatencyInput(CallbackInfoReturnable<Boolean> cir) {
+        if (!this.solosync$inWaitUntilNextTick) {
+            return;
+        }
+        MinecraftServer self = (MinecraftServer) (Object) this;
+        if (self.isSingleplayer() && !self.isPublished()
+                && TickLockstepController.getInstance().isUltraLowLatencyServerTickRequested(Util.getNanos())) {
+            this.solosync$wokeForUltraLowLatency = true;
+            cir.setReturnValue(false);
+        }
+    }
+
+    @Inject(method = "waitUntilNextTick", at = @At("RETURN"))
+    private void solosync$exitWaitUntilNextTick(CallbackInfo ci) {
+        this.solosync$inWaitUntilNextTick = false;
+        if (this.solosync$wokeForUltraLowLatency) {
+            this.solosync$wokeForUltraLowLatency = false;
+            int drained = 0;
+            while (drained++ < MAX_ULL_DRAIN_TASKS && this.pollTask()) {
+            }
+            long nowMs = Util.getMillis();
+            long ahead = this.nextTickTime - nowMs;
+            if (ahead > 0L && ahead < 500L) {
+                this.nextTickTime = nowMs;
+            }
         }
     }
 }

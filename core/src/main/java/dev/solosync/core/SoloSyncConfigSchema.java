@@ -55,6 +55,9 @@ public final class SoloSyncConfigSchema {
     /** 1.16.5 与 1.20.1 版本合集 */
     public static final int MC_1_16_5_AND_1_20_1 = MC_1_16_5 | MC_1_20_1;
 
+    /** 26.1.2 与 26.3 版本合集 */
+    public static final int MC_26_X = MC_26_1_2 | MC_26_3;
+
     /** 配置分组定义，顺序同时决定配置页与配置文件中的展示顺序 */
     public enum Category {
         SYNC("sync"),
@@ -268,6 +271,8 @@ public final class SoloSyncConfigSchema {
                 c -> c.lockstepRecoverySeconds, (c, v) -> c.lockstepRecoverySeconds = v));
         list.add(new BoolOption("nanosecondPhaseLockedTimer", Category.SYNC, ALL_VERSIONS, true,
                 c -> c.nanosecondPhaseLockedTimer, (c, v) -> c.nanosecondPhaseLockedTimer = v));
+        list.add(new BoolOption("ultraLowLatencyLockstep", Category.SYNC, ALL_VERSIONS, false,
+                c -> c.ultraLowLatencyLockstep, (c, v) -> c.ultraLowLatencyLockstep = v));
         list.add(new BoolOption("syncEntityPositionsEveryTick", Category.SYNC, ALL_VERSIONS, true,
                 c -> c.syncEntityPositionsEveryTick, (c, v) -> c.syncEntityPositionsEveryTick = v));
         list.add(new BoolOption("entitySyncLod", Category.SYNC, ALL_VERSIONS, true,
@@ -386,6 +391,8 @@ public final class SoloSyncConfigSchema {
                 c -> c.fix112GuiEnchantmentAndHeadLerp, (c, v) -> c.fix112GuiEnchantmentAndHeadLerp = v));
         list.add(new BoolOption("fixSkeletonStrafingLookJitter", Category.VANILLA_FIXES, ALL_VERSIONS, true,
                 c -> c.fixSkeletonStrafingLookJitter, (c, v) -> c.fixSkeletonStrafingLookJitter = v));
+        list.add(new BoolOption("fixDisplayEntityInterpolationSync", Category.VANILLA_FIXES, MC_26_X, true,
+                c -> c.fixDisplayEntityInterpolationSync, (c, v) -> c.fixDisplayEntityInterpolationSync = v));
 
         // === debug 分组 ===
         list.add(new BoolOption("renderServerHitboxes", Category.DEBUG, ALL_VERSIONS, false,

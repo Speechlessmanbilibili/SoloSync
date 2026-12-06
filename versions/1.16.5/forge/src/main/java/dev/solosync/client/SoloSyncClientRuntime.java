@@ -222,6 +222,18 @@ public final class SoloSyncClientRuntime {
         }
     }
 
+    /**
+     * 在超低延迟模式唤醒内置服务端前，对客户端本地内存通道执行轻量 Netty 栅栏，确保本刻刚发出的 C2S 输入包已投递至服务端队列。
+     */
+    public static void fenceClientToServerChannel() {
+        Minecraft mc = Minecraft.getInstance();
+        ClientPlayNetHandler listener = mc != null ? mc.getConnection() : null;
+        NetworkManager clientConn = listener != null ? listener.getConnection() : null;
+        if (clientConn != null && clientConn.isMemoryConnection() && clientConn.isConnected()) {
+            fenceConnection(clientConn);
+        }
+    }
+
     private static void fenceConnection(NetworkManager connection) {
         if (!(connection instanceof ConnectionChannelAccessor)) {
             return;

@@ -10,6 +10,7 @@
     "ServerChunkCacheMixin",
     "ServerLevelMixin",
     "ServerEntityMixin",
+    "DisplayMixin",
     "EntitySpawnPhaseMixin",
     "LivingEntityMixin",
     "LookControlMixin",

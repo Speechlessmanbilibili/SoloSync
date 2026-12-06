@@ -37,6 +37,9 @@ public final class SoloSyncConfig {
     /** 是否启用纳秒级客户端计时器与服务端锁相连续局部刻，消除高刷屏非 20 整倍刷新率下的周期性速度锯齿 */
     public boolean nanosecondPhaseLockedTimer = true;
 
+    /** 实验性：单人锁步超低延迟同刻往返模式（客户端先发输入并在同刻内等服务端 < 8ms 回传后当帧渲染，超 8ms 自动平滑退回标准锁步） */
+    public boolean ultraLowLatencyLockstep = false;
+
     /** 单人模式下是否强制每刻推送全部实体位置 */
     public boolean syncEntityPositionsEveryTick = true;
 
@@ -180,6 +183,9 @@ public final class SoloSyncConfig {
 
     /** 是否修复骷髅等远程弓手生物在侧移攻击时绕过视线控制器导致的头部抽搐回正（MC-121706，全版本生效） */
     public boolean fixSkeletonStrafingLookJitter = true;
+
+    /** 是否修复 26.1.2 与 26.3 展示实体（Display）变换插值与位置补间失步及帧率相关进度回弹（MC-295859 与 MC-280245） */
+    public boolean fixDisplayEntityInterpolationSync = true;
 
     /**
      * 获取当前生效的全局配置实例。

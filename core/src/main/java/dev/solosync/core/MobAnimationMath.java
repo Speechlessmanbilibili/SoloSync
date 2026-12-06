@@ -388,4 +388,28 @@ public final class MobAnimationMath {
         double clampedDt = Math.min(0.1, deltaSeconds);
         return 1.0 - Math.pow(1.0 - safeBase, clampedDt * 60.0);
     }
+
+    /**
+     * 计算展示实体（Display）在当前客户端刻边界处的精确变换插值进度（MC-280245 与 MC-295859）。
+     * 取代原版使用上一渲染帧缓存 {@code lastProgress} 的做法，避免帧率波动、掉帧或实体出视锥剔除导致新段变换起点向后回弹。
+     *
+     * @param currentTickCount 当前客户端实体 tickCount
+     * @param startClientTick  上一段变换的起始客户端刻（interpolationStartClientTick）
+     * @param durationTicks    上一段变换的总持续刻数（interpolationDuration）
+     * @return 当前刻边界处的归一化精确进度 [0.0f, 1.0f]
+     */
+    public static float computeDisplayExactTickBoundaryProgress(long currentTickCount, long startClientTick,
+                                                                int durationTicks) {
+        if (durationTicks <= 0 || startClientTick == Long.MIN_VALUE) {
+            return 1.0f;
+        }
+        long elapsed = currentTickCount - startClientTick;
+        if (elapsed <= 0L) {
+            return 0.0f;
+        }
+        if (elapsed >= (long) durationTicks) {
+            return 1.0f;
+        }
+        return (float) elapsed / (float) durationTicks;
+    }
 }

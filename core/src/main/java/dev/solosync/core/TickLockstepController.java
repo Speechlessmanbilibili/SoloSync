@@ -2,6 +2,7 @@ package dev.solosync.core;
 
 import java.util.Locale;
 import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -49,6 +50,30 @@ public final class TickLockstepController {
 
     /** 服务端单刻最长补偿客户端等待的时间上限（纳秒），避免极端场景下过度推迟服务端调度 */
     public static final long MAX_SERVER_CLOCK_COMPENSATION_NANOS = 250_000_000L;
+
+    /** 实验性超低延迟模式允许的最高服务端单刻耗时阈值（8 毫秒），达到或超过该值时立即平滑回退标准锁步 */
+    public static final long ULTRA_LOW_LATENCY_MAX_MSPT_NANOS = 8_000_000L;
+
+    /** 实验性超低延迟模式下客户端在 tick 末尾等待服务端同刻回传的最大预算（10 毫秒），防止帧时间尖峰 */
+    private static final long ULTRA_LOW_LATENCY_CLIENT_WAIT_NANOS = 10_000_000L;
+
+    /** 服务端连续低于超低延迟阈值的刻数（20 刻 = 1 秒）达到该值才进入待激活态，避免临界负载来回震荡 */
+    private static final int ULTRA_LOW_LATENCY_STABLE_TICKS = 20;
+
+    /** 实验性超低延迟模式允许的最小单刻目标时长（20 毫秒 = 50 TPS） */
+    public static final long ULTRA_LOW_LATENCY_MIN_TICK_NANOS = 20_000_000L;
+
+    /** 实验性超低延迟模式允许的最大单刻目标时长（100 毫秒 = 10 TPS，避免与 200ms 服务端等待上限冲突） */
+    public static final long ULTRA_LOW_LATENCY_MAX_TICK_NANOS = 100_000_000L;
+
+    /** 1.12.2 服务端空闲等待结果：已退出超低延迟模式，调用方应回退原版 Thread.sleep */
+    public static final int SERVER_IDLE_FALLBACK_SLEEP = -1;
+
+    /** 1.12.2 服务端空闲等待结果：等待满原定睡眠时长自然到期 */
+    public static final int SERVER_IDLE_TIMED_OUT = 0;
+
+    /** 1.12.2 服务端空闲等待结果：收到客户端新输入被提前唤醒 */
+    public static final int SERVER_IDLE_WOKE_FOR_INPUT = 1;
 
     private static final TickLockstepController GLOBAL = new TickLockstepController();
 
@@ -155,9 +180,19 @@ public final class TickLockstepController {
     private volatile long lastServerTickDurationSnapshotNanos = 0L;
     private volatile long lastPhaseErrorNanos = 0L;
     private volatile long unlockCount = 0L;
+    private volatile boolean ultraLowLatencyActive = false;
+    private volatile long volatileClientInputSeq = 0L;
+    private volatile long volatileServerTickSeq = 0L;
+    private volatile long volatileLastServerTickStartNanos = 0L;
+    private volatile boolean hasVolatileLastServerTickStart = false;
+    private volatile Thread serverThread = null;
 
     private long serverTickSeq = 0L;
     private long consumedServerTickSeq = 0L;
+    private long clientInputSeq = 0L;
+    private boolean ultraLowLatencyArmed = false;
+    private int ultraLowLatencyGoodTicks = 0;
+    private long lastUltraLowLatencyRoundtripNanos = 0L;
     private long lastServerTickStartNanos = 0L;
     private boolean hasLastServerTickStart = false;
     private long prevServerTickStartNanos = 0L;
@@ -191,6 +226,15 @@ public final class TickLockstepController {
             targetTickNanos = SoloSyncConstants.DEFAULT_NANOS_PER_TICK;
             serverTickSeq = 0L;
             consumedServerTickSeq = 0L;
+            clientInputSeq = 0L;
+            volatileClientInputSeq = 0L;
+            volatileServerTickSeq = 0L;
+            ultraLowLatencyActive = false;
+            ultraLowLatencyArmed = false;
+            ultraLowLatencyGoodTicks = 0;
+            lastUltraLowLatencyRoundtripNanos = 0L;
+            volatileLastServerTickStartNanos = 0L;
+            hasVolatileLastServerTickStart = false;
             lastServerTickStartNanos = 0L;
             hasLastServerTickStart = false;
             prevServerTickStartNanos = 0L;
@@ -233,6 +277,16 @@ public final class TickLockstepController {
             lastServerTickDurationSnapshotNanos = 0L;
             lastPhaseErrorNanos = 0L;
             unlockCount = 0L;
+            ultraLowLatencyActive = false;
+            ultraLowLatencyArmed = false;
+            ultraLowLatencyGoodTicks = 0;
+            clientInputSeq = 0L;
+            volatileClientInputSeq = 0L;
+            volatileServerTickSeq = 0L;
+            volatileLastServerTickStartNanos = 0L;
+            hasVolatileLastServerTickStart = false;
+            lastUltraLowLatencyRoundtripNanos = 0L;
+            serverThread = null;
             microWaitedForServerSeq = -1L;
             stateChanged.signalAll();
         } finally {
@@ -257,6 +311,10 @@ public final class TickLockstepController {
                 this.hasPrevServerTickStart = false;
                 this.hasServerPhaseAnchor = false;
                 this.lastPhaseErrorNanos = 0L;
+                this.ultraLowLatencyActive = false;
+                this.ultraLowLatencyArmed = false;
+                this.ultraLowLatencyGoodTicks = 0;
+                this.lastUltraLowLatencyRoundtripNanos = 0L;
                 this.microWaitedForServerSeq = -1L;
             } else {
                 this.hasPrevServerTickStart = false;
@@ -286,6 +344,10 @@ public final class TickLockstepController {
                 hasLastServerTickEnd = false;
                 hasServerPhaseAnchor = false;
                 lastPhaseErrorNanos = 0L;
+                ultraLowLatencyActive = false;
+                ultraLowLatencyArmed = false;
+                ultraLowLatencyGoodTicks = 0;
+                lastUltraLowLatencyRoundtripNanos = 0L;
                 microWaitedForServerSeq = -1L;
             } else {
                 // 取消暂停后重置间隔与锁相基准，避免把暂停时长误判为服务端卡顿
@@ -318,6 +380,7 @@ public final class TickLockstepController {
         SoloSyncConfig cfg = SoloSyncConfig.get();
         lock.lock();
         try {
+            serverThread = Thread.currentThread();
             updateTickRateLocked(currentTargetTickNanos, isFrozen);
             if (!singleplayerSessionActive || lanPublished || !cfg.tickLockstep || paused || isFrozen) {
                 lastServerTickStartNanos = nowNanos;
@@ -327,13 +390,13 @@ public final class TickLockstepController {
             }
 
             long waitedNanos = 0L;
-            if (allowWait && locked && serverTickSeq > consumedServerTickSeq) {
+            if (allowWait && locked && shouldServerWaitLocked(cfg)) {
                 long waitStart = System.nanoTime();
                 long maxWaitNanos = Math.min(Math.max(targetTickNanos * 2L, 80_000_000L), MAX_SERVER_WAIT_NANOS);
                 long deadline = waitStart + maxWaitNanos;
                 while (singleplayerSessionActive && !lanPublished && SoloSyncConfig.get().tickLockstep
                         && locked && !paused && !frozen
-                        && serverTickSeq > consumedServerTickSeq
+                        && shouldServerWaitLocked(SoloSyncConfig.get())
                         && !Thread.currentThread().isInterrupted()) {
                     long remaining = deadline - System.nanoTime();
                     if (remaining <= 0L) {
@@ -357,6 +420,8 @@ public final class TickLockstepController {
             }
             lastServerTickStartNanos = nowNanos + waitedNanos;
             hasLastServerTickStart = true;
+            volatileLastServerTickStartNanos = lastServerTickStartNanos;
+            hasVolatileLastServerTickStart = true;
             lastServerWaitNanos = waitedNanos;
             return Math.min(waitedNanos, MAX_SERVER_CLOCK_COMPENSATION_NANOS);
         } finally {
@@ -425,6 +490,8 @@ public final class TickLockstepController {
             }
 
             serverTickSeq++;
+            volatileServerTickSeq = serverTickSeq;
+            updateUltraLowLatencyStateLocked(cfg, duration, isFrozen);
             stateChanged.signalAll();
         } finally {
             lock.unlock();
@@ -491,6 +558,7 @@ public final class TickLockstepController {
      * 客户端完成一次逻辑刻后调用，单步递进已消费服务端刻序号并立即通知服务端推进下一刻。
      */
     public void afterClientTick() {
+        SoloSyncConfig cfg = SoloSyncConfig.get();
         lock.lock();
         try {
             if (!singleplayerSessionActive) {
@@ -498,6 +566,16 @@ public final class TickLockstepController {
             }
             if (consumedServerTickSeq < serverTickSeq) {
                 consumedServerTickSeq++;
+                // 待客户端消费完最新服务端刻的周期边界再正式激活超低延迟模式，避免激活首刻 1～2ms 内触发瞬时双刻超速
+                if (ultraLowLatencyArmed && consumedServerTickSeq == serverTickSeq
+                        && !lanPublished && locked && !paused && !frozen
+                        && cfg.tickLockstep && cfg.ultraLowLatencyLockstep
+                        && isUltraLowLatencyTickRateSupported(targetTickNanos)) {
+                    ultraLowLatencyArmed = false;
+                    clientInputSeq = serverTickSeq;
+                    volatileClientInputSeq = clientInputSeq;
+                    ultraLowLatencyActive = true;
+                }
                 stateChanged.signalAll();
             }
         } finally {
@@ -533,6 +611,11 @@ public final class TickLockstepController {
             if (!singleplayerSessionActive || lanPublished || !cfg.tickLockstep || !locked
                     || isPaused || isFrozen || paused || frozen) {
                 return ClientTickSchedule.keep(vanillaTicks);
+            }
+
+            // 实验性超低延迟同刻往返模式：由客户端按原生 20 TPS 节拍先行采输入发包，刻末唤醒服务端同刻算完并在渲染前排包
+            if (isUltraLowLatencyActiveLocked(cfg)) {
+                return ClientTickSchedule.keep(vanillaTicks > 0 ? 1 : 0);
             }
 
             long pendingServerTicks = serverTickSeq - consumedServerTickSeq;
@@ -705,7 +788,7 @@ public final class TickLockstepController {
         } else if (snap.paused) {
             state = "PAUSED";
         } else if (snap.locked) {
-            state = "LOCKED";
+            state = isUltraLowLatencyActive() ? "LOCKED(ULL)" : "LOCKED";
         } else {
             state = "UNLOCKED";
         }
@@ -739,7 +822,234 @@ public final class TickLockstepController {
         hasStableSince = false;
         hasServerPhaseAnchor = false;
         lastPhaseErrorNanos = 0L;
+        ultraLowLatencyActive = false;
+        ultraLowLatencyArmed = false;
+        ultraLowLatencyGoodTicks = 0;
+        lastUltraLowLatencyRoundtripNanos = 0L;
         microWaitedForServerSeq = -1L;
+    }
+
+    /**
+     * 查询实验性超低延迟同刻往返模式当前是否已实际激活（需配置开启、处于单人稳态锁步且服务端近期 MSPT 低于 8ms）。
+     */
+    public boolean isUltraLowLatencyActive() {
+        return ultraLowLatencyActive && isLocked() && SoloSyncConfig.get().ultraLowLatencyLockstep;
+    }
+
+    /**
+     * 无锁快速判定客户端是否已在超低延迟模式下发出新输入并请求服务端立即执行本刻（默认采用系统单调时钟）。
+     */
+    public boolean isUltraLowLatencyServerTickRequested() {
+        return isUltraLowLatencyServerTickRequested(System.nanoTime());
+    }
+
+    /**
+     * 无锁快速判定客户端是否已在超低延迟模式下发出新输入并请求服务端立即执行本刻，供服务端空闲等待循环提前唤醒。
+     * 同时施加 60% 目标刻长的最小间隔防超速护栏，彻底杜绝异常时钟跳动或模式切换引发的 >20 TPS 瞬时双刻。
+     */
+    public boolean isUltraLowLatencyServerTickRequested(long nowNanos) {
+        if (!isUltraLowLatencyActive() || volatileClientInputSeq <= volatileServerTickSeq) {
+            return false;
+        }
+        if (hasVolatileLastServerTickStart) {
+            long minInterval = (targetTickNanos * 3L) / 5L;
+            if ((nowNanos - volatileLastServerTickStartNanos) < minInterval) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 最近一次超低延迟同刻往返耗时（纳秒，未激活或超时回退时为 0）。
+     */
+    public long getLastUltraLowLatencyRoundtripNanos() {
+        lock.lock();
+        try {
+            return lastUltraLowLatencyRoundtripNanos;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * 客户端在执行完逻辑刻并完成 C2S 本地通道栅栏后调用：
+     * 若超低延迟模式已激活，立即唤醒内置服务端执行本刻并在 10ms 安全预算内等待回传；
+     * 若成功等到服务端产出新刻则返回 true（调用方立即排空 S2C 队列并在同帧渲染）；
+     * 若超时则自动平滑回退标准锁步并将已消费序号对齐至在途服务端刻防止次帧连跑双刻，绝不阻塞高刷渲染；未激活时退化为常规 {@link #afterClientTick()}。
+     */
+    public boolean signalClientInputAndAwaitServer(long nowNanos, boolean allowWait) {
+        SoloSyncConfig cfg = SoloSyncConfig.get();
+        lock.lock();
+        try {
+            if (!singleplayerSessionActive) {
+                return false;
+            }
+            if (!isUltraLowLatencyActiveLocked(cfg)) {
+                if (consumedServerTickSeq < serverTickSeq) {
+                    consumedServerTickSeq++;
+                    if (ultraLowLatencyArmed && consumedServerTickSeq == serverTickSeq
+                            && !lanPublished && locked && !paused && !frozen
+                            && cfg.tickLockstep && cfg.ultraLowLatencyLockstep
+                            && isUltraLowLatencyTickRateSupported(targetTickNanos)) {
+                        ultraLowLatencyArmed = false;
+                        clientInputSeq = serverTickSeq;
+                        volatileClientInputSeq = clientInputSeq;
+                        ultraLowLatencyActive = true;
+                    }
+                    stateChanged.signalAll();
+                }
+                return false;
+            }
+
+            long targetSeq = serverTickSeq + 1L;
+            if (clientInputSeq < targetSeq) {
+                clientInputSeq = targetSeq;
+                volatileClientInputSeq = clientInputSeq;
+            }
+            stateChanged.signalAll();
+            Thread st = this.serverThread;
+            if (st != null) {
+                LockSupport.unpark(st);
+            }
+
+            if (allowWait) {
+                long waitStart = System.nanoTime();
+                long deadline = waitStart + ULTRA_LOW_LATENCY_CLIENT_WAIT_NANOS;
+                while (singleplayerSessionActive && !lanPublished && SoloSyncConfig.get().tickLockstep
+                        && isUltraLowLatencyActiveLocked(SoloSyncConfig.get())
+                        && locked && !paused && !frozen
+                        && serverTickSeq < targetSeq
+                        && !Thread.currentThread().isInterrupted()) {
+                    long remaining = deadline - System.nanoTime();
+                    if (remaining <= 0L) {
+                        break;
+                    }
+                    if (!awaitNanosLocked(remaining)) {
+                        break;
+                    }
+                }
+                if (serverTickSeq >= targetSeq) {
+                    consumedServerTickSeq = serverTickSeq;
+                    lastUltraLowLatencyRoundtripNanos = Math.max(0L, System.nanoTime() - waitStart);
+                    return true;
+                }
+                // 服务端未能在 10ms 预算内回传：平滑降级至标准锁步并预对齐在途 targetSeq 与相位锚点，避免数毫秒后客户端连跑双刻与回弹
+                ultraLowLatencyActive = false;
+                ultraLowLatencyArmed = false;
+                ultraLowLatencyGoodTicks = 0;
+                lastUltraLowLatencyRoundtripNanos = 0L;
+                consumedServerTickSeq = Math.max(consumedServerTickSeq, targetSeq);
+                serverPhaseAnchorNanos = nowNanos + Math.max(0L, System.nanoTime() - waitStart);
+                hasServerPhaseAnchor = true;
+                stateChanged.signalAll();
+                return false;
+            }
+
+            if (serverTickSeq >= targetSeq) {
+                consumedServerTickSeq = serverTickSeq;
+                return true;
+            }
+            return false;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * 供 1.12.2 服务端主循环替代固定 Thread.sleep：在超低延迟模式下可被客户端新输入立即打断唤醒。
+     *
+     * @return {@link #SERVER_IDLE_WOKE_FOR_INPUT} 表示收到客户端新输入提前唤醒，
+     *         {@link #SERVER_IDLE_TIMED_OUT} 表示常规等待期满，
+     *         {@link #SERVER_IDLE_FALLBACK_SLEEP} 表示持锁时已退出超低延迟模式，调用方应执行原版 Thread.sleep
+     */
+    public int waitServerIdleOrClientInput(long sleepMillis) {
+        if (sleepMillis <= 0L) {
+            return SERVER_IDLE_TIMED_OUT;
+        }
+        SoloSyncConfig cfg = SoloSyncConfig.get();
+        lock.lock();
+        try {
+            serverThread = Thread.currentThread();
+            if (!isUltraLowLatencyActiveLocked(cfg)) {
+                return SERVER_IDLE_FALLBACK_SLEEP;
+            }
+            if (clientInputSeq > serverTickSeq) {
+                return SERVER_IDLE_WOKE_FOR_INPUT;
+            }
+            long deadline = System.nanoTime() + sleepMillis * 1_000_000L;
+            while (singleplayerSessionActive && !lanPublished && !paused && !frozen
+                    && isUltraLowLatencyActiveLocked(SoloSyncConfig.get())
+                    && clientInputSeq <= serverTickSeq
+                    && !Thread.currentThread().isInterrupted()) {
+                long remaining = deadline - System.nanoTime();
+                if (remaining <= 0L) {
+                    break;
+                }
+                if (!awaitNanosLocked(remaining)) {
+                    break;
+                }
+            }
+            if (!isUltraLowLatencyActiveLocked(SoloSyncConfig.get())) {
+                return SERVER_IDLE_FALLBACK_SLEEP;
+            }
+            return clientInputSeq > serverTickSeq ? SERVER_IDLE_WOKE_FOR_INPUT : SERVER_IDLE_TIMED_OUT;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private boolean isUltraLowLatencyActiveLocked(SoloSyncConfig cfg) {
+        return ultraLowLatencyActive
+                && singleplayerSessionActive
+                && !lanPublished
+                && cfg.tickLockstep
+                && cfg.ultraLowLatencyLockstep
+                && locked
+                && !paused
+                && !frozen
+                && isUltraLowLatencyTickRateSupported(targetTickNanos);
+    }
+
+    private static boolean isUltraLowLatencyTickRateSupported(long tickNanos) {
+        return tickNanos >= ULTRA_LOW_LATENCY_MIN_TICK_NANOS && tickNanos <= ULTRA_LOW_LATENCY_MAX_TICK_NANOS;
+    }
+
+    private boolean shouldServerWaitLocked(SoloSyncConfig cfg) {
+        if (isUltraLowLatencyActiveLocked(cfg)) {
+            return clientInputSeq <= serverTickSeq;
+        }
+        return serverTickSeq > consumedServerTickSeq;
+    }
+
+    private void updateUltraLowLatencyStateLocked(SoloSyncConfig cfg, long durationNanos, boolean isFrozen) {
+        if (!cfg.tickLockstep || !cfg.ultraLowLatencyLockstep || !locked || paused || isFrozen || lanPublished
+                || !isUltraLowLatencyTickRateSupported(targetTickNanos)) {
+            ultraLowLatencyActive = false;
+            ultraLowLatencyArmed = false;
+            ultraLowLatencyGoodTicks = 0;
+            lastUltraLowLatencyRoundtripNanos = 0L;
+            return;
+        }
+        long thresholdNanos = Math.min(ULTRA_LOW_LATENCY_MAX_MSPT_NANOS, Math.max(1_000_000L, targetTickNanos / 4L));
+        if (durationNanos >= thresholdNanos) {
+            if (ultraLowLatencyActive) {
+                // 从超低延迟降级回标准锁步时将已消费序号对齐至当前刻，避免骤然积压追刻
+                consumedServerTickSeq = Math.max(consumedServerTickSeq, serverTickSeq);
+            }
+            ultraLowLatencyActive = false;
+            ultraLowLatencyArmed = false;
+            ultraLowLatencyGoodTicks = 0;
+            lastUltraLowLatencyRoundtripNanos = 0L;
+            return;
+        }
+        if (!ultraLowLatencyActive && !ultraLowLatencyArmed) {
+            ultraLowLatencyGoodTicks++;
+            if (ultraLowLatencyGoodTicks >= ULTRA_LOW_LATENCY_STABLE_TICKS) {
+                // 先进入待激活态，交由下一刻客户端消费完毕后的 afterClientTick 周期边界正式切换，消除激活首刻瞬时双刻超速
+                ultraLowLatencyArmed = true;
+            }
+        }
     }
 
     /** 当前锁相锚点纳秒时间戳（未初始化时返回 0，请结合 {@link #hasServerPhaseAnchor()} 判定） */
@@ -824,6 +1134,12 @@ public final class TickLockstepController {
             this.targetTickNanos = currentTargetTickNanos;
             // 目标刻速变更（如 /tick rate）时重置相位锚点以立即贴合新节拍
             this.hasServerPhaseAnchor = false;
+            if (!isUltraLowLatencyTickRateSupported(currentTargetTickNanos)) {
+                this.ultraLowLatencyActive = false;
+                this.ultraLowLatencyArmed = false;
+                this.ultraLowLatencyGoodTicks = 0;
+                this.lastUltraLowLatencyRoundtripNanos = 0L;
+            }
         }
         if (this.frozen != isFrozen) {
             this.frozen = isFrozen;
@@ -831,6 +1147,10 @@ public final class TickLockstepController {
                 this.locked = false;
                 this.hasStableSince = false;
                 this.hasServerPhaseAnchor = false;
+                this.ultraLowLatencyActive = false;
+                this.ultraLowLatencyArmed = false;
+                this.ultraLowLatencyGoodTicks = 0;
+                this.lastUltraLowLatencyRoundtripNanos = 0L;
             }
             stateChanged.signalAll();
         }

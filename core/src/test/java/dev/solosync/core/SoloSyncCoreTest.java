@@ -777,4 +777,93 @@ class SoloSyncCoreTest {
         double remainingAfter4Frames = Math.pow(1.0 - alpha240, 4);
         assertEquals(0.9, remainingAfter4Frames, 1e-9);
     }
+
+    @Test
+    void ultraLowLatencyModeActivatesHandshakesAndFallsBackSmoothlyAbove8Ms() throws Exception {
+        SoloSyncConfig cfg = new SoloSyncConfig();
+        cfg.lockstepRecoverySeconds = 0.5;
+        cfg.ultraLowLatencyLockstep = true;
+        SoloSyncConfig.setForTesting(cfg);
+
+        TickLockstepController controller = TickLockstepController.getInstance();
+        long tickNanos = SoloSyncConstants.DEFAULT_NANOS_PER_TICK;
+        long now = 80_000_000_000L;
+        controller.beginSingleplayerSession(now);
+
+        // 先通过 12 刻进入标准锁步，再连续 20 刻 < 8ms（每次 2ms）后自动激活超低延迟模式
+        for (int i = 0; i < 35; i++) {
+            controller.beforeServerTick(now, tickNanos, false, false);
+            controller.afterServerTick(now + 2_000_000L, tickNanos, false);
+            controller.afterClientTick();
+            now += tickNanos;
+        }
+        assertTrue(controller.isLocked());
+        assertTrue(controller.isUltraLowLatencyActive(), "连续稳定低于 8ms 应自动激活超低延迟模式");
+        assertTrue(controller.formatDebugHudLine(0).contains("LOCKED(ULL)"));
+
+        // 超低延迟下客户端按自身 20 TPS 节拍先行放行 1 刻
+        TickLockstepController.ClientTickSchedule ullSched =
+                controller.coordinateClientTick(1, false, false, now, false);
+        assertEquals(1, ullSched.tickCount);
+        assertEquals(TickLockstepController.TimerPhaseAction.KEEP, ullSched.phaseAction);
+
+        // 模拟真实双线程同刻往返：客户端先发输入唤醒服务端，服务端 1ms 内完成并回传
+        final long serverNow = now + 1_000_000L;
+        Thread serverWorker = new Thread(() -> {
+            controller.beforeServerTick(serverNow, tickNanos, false, true);
+            controller.afterServerTick(serverNow + 1_500_000L, tickNanos, false);
+        }, "solosync-test-ull-server");
+        serverWorker.start();
+        boolean responded = controller.signalClientInputAndAwaitServer(now, true);
+        serverWorker.join(1000L);
+        assertTrue(responded, "客户端输入应在同一刻安全预算内收到服务端回传");
+        assertTrue(controller.isUltraLowLatencyActive());
+
+        // 模拟单刻耗时 9ms（超过 8ms 门槛，但未到 1.15x 脱锁）：应立即平滑退回标准锁步且不脱锁
+        now += tickNanos;
+        controller.beforeServerTick(now, tickNanos, false, false);
+        controller.afterServerTick(now + 9_000_000L, tickNanos, false);
+        assertTrue(controller.isLocked(), "9ms 单刻仅应退回标准锁步，不应解除总锁步");
+        assertFalse(controller.isUltraLowLatencyActive(), "服务端单刻 >= 8ms 应立刻退出超低延迟模式");
+        assertFalse(controller.formatDebugHudLine(0).contains("LOCKED(ULL)"));
+
+        // 验证重新稳定 20 刻后仅在 afterClientTick 周期边界才激活，绝不在 afterServerTick 当刻提前超速激活
+        for (int i = 0; i < 19; i++) {
+            now += tickNanos;
+            controller.beforeServerTick(now, tickNanos, false, false);
+            controller.afterServerTick(now + 2_000_000L, tickNanos, false);
+            controller.afterClientTick();
+        }
+        now += tickNanos;
+        controller.beforeServerTick(now, tickNanos, false, false);
+        controller.afterServerTick(now + 2_000_000L, tickNanos, false);
+        assertFalse(controller.isUltraLowLatencyActive(), "第 20 刻服务端刚完成时应处于待激活态而非提前激活");
+        controller.afterClientTick();
+        assertTrue(controller.isUltraLowLatencyActive(), "客户端消费完最新刻后应在周期边界正式激活超低延迟");
+
+        // 模拟 /tick rate 4（单刻 250ms，超出 ULL 支持的 10～50 TPS 区间）：beforeServerTick 首刻即应立刻清除 ULL 状态
+        now += tickNanos;
+        controller.beforeServerTick(now, 250_000_000L, false, false);
+        assertFalse(controller.isUltraLowLatencyActive(), "极慢刻速（< 10 TPS）下应立即关闭超低延迟模式");
+        assertEquals(TickLockstepController.SERVER_IDLE_FALLBACK_SLEEP, controller.waitServerIdleOrClientInput(10L));
+
+        controller.endSingleplayerSession();
+    }
+
+    @Test
+    void displayExactTickBoundaryProgressPreventsStaleFrameSnapback() {
+        // 瞬时变换与初始状态直接返回 1.0
+        assertEquals(1.0f, MobAnimationMath.computeDisplayExactTickBoundaryProgress(100L, 95L, 0), 1e-6f);
+        assertEquals(1.0f, MobAnimationMath.computeDisplayExactTickBoundaryProgress(100L, Long.MIN_VALUE, 10), 1e-6f);
+
+        // 尚未到起始刻（delay > 0）返回 0.0
+        assertEquals(0.0f, MobAnimationMath.computeDisplayExactTickBoundaryProgress(100L, 102L, 10), 1e-6f);
+
+        // 10 刻动画运行至第 5 刻边界精确返回 0.5（不受上一帧渲染 partialTick 漂移影响）
+        assertEquals(0.5f, MobAnimationMath.computeDisplayExactTickBoundaryProgress(105L, 100L, 10), 1e-6f);
+
+        // 第 10 刻边界精确完成返回 1.0（连续第二段变换零回弹衔接）
+        assertEquals(1.0f, MobAnimationMath.computeDisplayExactTickBoundaryProgress(110L, 100L, 10), 1e-6f);
+        assertEquals(1.0f, MobAnimationMath.computeDisplayExactTickBoundaryProgress(150L, 100L, 10), 1e-6f);
+    }
 }

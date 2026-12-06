@@ -81,7 +81,15 @@ public abstract class MinecraftClientMixin {
     @Inject(method = "tick", at = @At("TAIL"))
     private void solosync$afterClientTick(CallbackInfo ci) {
         if (SoloSyncClientRuntime.isLocalSingleplayer()) {
-            TickLockstepController.getInstance().afterClientTick();
+            TickLockstepController controller = TickLockstepController.getInstance();
+            if (controller.isUltraLowLatencyActive()) {
+                SoloSyncClientRuntime.fenceClientToServerChannel();
+                if (controller.signalClientInputAndAwaitServer(Util.getNanos(), true)) {
+                    SoloSyncClientRuntime.flushLocalLoopbackPackets();
+                }
+            } else {
+                controller.afterClientTick();
+            }
         }
     }
 

@@ -106,7 +106,15 @@ public abstract class MinecraftClientMixin implements MinecraftScheduledTasksAcc
     @Inject(method = "runTick", at = @At("TAIL"))
     private void solosync$afterClientTick(CallbackInfo ci) {
         if (SoloSyncClientRuntime.isLocalSingleplayer()) {
-            TickLockstepController.getInstance().afterClientTick();
+            TickLockstepController controller = TickLockstepController.getInstance();
+            if (controller.isUltraLowLatencyActive()) {
+                SoloSyncClientRuntime.fenceClientToServerChannel();
+                if (controller.signalClientInputAndAwaitServer(System.nanoTime(), true)) {
+                    SoloSyncClientRuntime.flushLocalLoopbackPackets();
+                }
+            } else {
+                controller.afterClientTick();
+            }
         }
     }
 
