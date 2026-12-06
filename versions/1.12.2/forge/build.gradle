@@ -60,7 +60,7 @@ jar {
                 'Implementation-Title'    : rootProject.mod_name,
                 'Implementation-Version'  : rootProject.mod_version,
                 'Implementation-Vendor'   : rootProject.mod_author,
-                'FMLCorePlugin'              : 'dev.solosync.forge112.SoloSyncEarlyMixinLoader',
+                'FMLCorePlugin'              : 'io.github.speechlessmanbilibili.solosync.forge112.SoloSyncEarlyMixinLoader',
                 'FMLCorePluginContainsFMLMod': 'true',
                 'ForceLoadAsMod'             : 'true'
         ])

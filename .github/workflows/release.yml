@@ -51,7 +51,7 @@ jobs:
             echo "Version mismatch in core/build.gradle: expected $EXPECTED_VER, got $CORE_GRADLE_VER" >&2
             exit 1
           fi
-          CORE_CONST_VER=$(sed -nE 's/.*MOD_VERSION[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' core/src/main/java/dev/solosync/core/SoloSyncConstants.java | head -n1 | tr -d '\r')
+          CORE_CONST_VER=$(sed -nE 's/.*MOD_VERSION[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' core/src/main/java/io/github/speechlessmanbilibili/solosync/core/SoloSyncConstants.java | head -n1 | tr -d '\r')
           if [ "$CORE_CONST_VER" != "$EXPECTED_VER" ]; then
             echo "Version mismatch in SoloSyncConstants.java: expected $EXPECTED_VER, got $CORE_CONST_VER" >&2
             exit 1

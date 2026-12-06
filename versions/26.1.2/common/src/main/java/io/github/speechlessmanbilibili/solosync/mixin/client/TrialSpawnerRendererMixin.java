@@ -1,0 +1,30 @@
+package io.github.speechlessmanbilibili.solosync.mixin.client;
+
+import io.github.speechlessmanbilibili.solosync.core.SoloSyncConfig;
+import net.minecraft.client.renderer.blockentity.TrialSpawnerRenderer;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.world.entity.Entity;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Redirect;
+
+/**
+ * 26.1.2 刷怪笼与试炼刷怪笼展示生物局部刻防抽搐 Mixin（MC-111339）。
+ */
+@Mixin(TrialSpawnerRenderer.class)
+public abstract class TrialSpawnerRendererMixin {
+
+    @Redirect(
+            method = "extractSpawnerData",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;extractEntity(Lnet/minecraft/world/entity/Entity;F)Lnet/minecraft/client/renderer/entity/state/EntityRenderState;"
+            )
+    )
+    private static EntityRenderState solosync$extractUntickedSpawnerMobAtZeroPartialTick(
+            EntityRenderDispatcher dispatcher, Entity entity, float partialTick) {
+        float effectivePartialTick = SoloSyncConfig.get().smoothSpawnerMobSpin ? 0.0F : partialTick;
+        return dispatcher.extractEntity(entity, effectivePartialTick);
+    }
+}

@@ -17,10 +17,10 @@
   "environment": "*",
   "entrypoints": {
     "main": [
-      "dev.solosync.fabric.SoloSyncFabric"
+      "io.github.speechlessmanbilibili.solosync.fabric.SoloSyncFabric"
     ],
     "modmenu": [
-      "dev.solosync.fabric.SoloSyncModMenuIntegration"
+      "io.github.speechlessmanbilibili.solosync.fabric.SoloSyncModMenuIntegration"
     ]
   },
   "mixins": [
