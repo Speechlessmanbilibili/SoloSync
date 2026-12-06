@@ -1,69 +1,91 @@
+<div align="center">
+
+<img src="docs/icon.png" alt="SoloSync" width="128" height="128" />
+
 # SoloSync
 
-**SoloSync** 是一款基于 MIT 协议开源的轻量化 Minecraft 模组，旨在彻底消除单人模式下内置服务端与客户端异步运行导致的抖动、实体延迟与动画断层，并顺带修复一系列影响观感与手感的经典原版视觉及插值问题。
+**Eliminate singleplayer tick desync, entity lag, and animation stutter in Minecraft.**
 
-1.16.5 至 26.3 版本无需任何强制第三方前置依赖，仅凭对应加载器自带环境即可运行；1.12.2 Forge 版本以 MixinBooter 作为 Mixin 前置（同时天然兼容 Cleanroom 加载器）。全版本均提供完整的简体中文、繁体中文、文言文与英文界面本地化，支持 NeoForge、1.12.2 Forge 原生自带游戏内配置界面，以及 Fabric 的 Mod Menu、YetAnotherConfigLib（YACL）与 Cloth Config 可选软兼容；支持单人客户端独立使用与多人服务器双端部署。
+[![Release](https://img.shields.io/github/v/release/Speechlessmanbilibili/SoloSync?style=flat-square&color=3fb950)](https://github.com/Speechlessmanbilibili/SoloSync/releases)
+[![License](https://img.shields.io/github/license/Speechlessmanbilibili/SoloSync?style=flat-square&color=2f81f7)](LICENSE)
+[![Minecraft](https://img.shields.io/badge/Minecraft-1.12.2%20%7C%201.16.5%20%7C%201.20.1%20%7C%201.21.1%20%7C%2026.1.x%20%7C%2026.3-orange?style=flat-square)](https://github.com/Speechlessmanbilibili/SoloSync/releases)
+[![Loaders](https://img.shields.io/badge/Loaders-Fabric%20%7C%20Forge%20%7C%20NeoForge-blueviolet?style=flat-square)](https://github.com/Speechlessmanbilibili/SoloSync/releases)
 
-## 支持版本与平台
+**English** | [简体中文](README.zh-CN.md)
 
-| Minecraft 版本 | 支持加载器 | Java 要求 | 备注 |
+</div>
+
+---
+
+**SoloSync** is a lightweight, MIT-licensed Minecraft mod that synchronizes the client and integrated server in singleplayer to remove thread beat jitter, entity latency, and choppy animations, while also fixing a collection of long-standing vanilla visual and interpolation bugs.
+
+- **Zero required third-party dependencies** on Minecraft 1.16.5 through 26.3 (1.12.2 Forge uses [MixinBooter](https://github.com/CleanroomMC/MixinBooter) and is natively compatible with Cleanroom).
+- **Client-only friendly** on vanilla and modded multiplayer servers, with optional server-side enhancements when installed on both sides.
+- **Full localization & in-game config UI** in English (`en_us`), Simplified Chinese (`zh_cn`), Traditional Chinese (`zh_tw`), and Classical Chinese (`lzh`).
+
+## Supported Versions & Downloads
+
+Download prebuilt JARs from the [GitHub Releases](https://github.com/Speechlessmanbilibili/SoloSync/releases) page:
+
+| Minecraft Version | Loaders | Java Requirement | Notes |
 | --- | --- | --- | --- |
-| 1.12.2 | Forge | Java 8 及以上 | 需 MixinBooter（兼容 Cleanroom） |
-| 1.16.5（Fabric 兼容 1.16.2～1.16.5 与 Combat Test 8c） | Fabric、Forge | Java 8 及以上 | Fabric 版原生兼容 `1.16.3-combat.8.c` 与 `1.16_combat-6` |
-| 1.20.1 | Fabric、Forge | Java 17 及以上 | 无强制第三方依赖 |
-| 1.21.1 | Fabric、NeoForge | Java 21 及以上 | 无强制第三方依赖 |
-| 26.1.2（兼容 26.1.x） | Fabric、NeoForge | Java 25 及以上 | 无强制第三方依赖 |
-| 26.3 | Fabric、NeoForge | Java 25 及以上 | 无强制第三方依赖 |
+| 1.12.2 | Forge | Java 8+ | Requires MixinBooter (Cleanroom compatible) |
+| 1.16.5 | Fabric, Forge | Java 8+ | Fabric JAR also supports 1.16.2–1.16.5 & Combat Test 8c (`1.16.3-combat.8.c` / `1.16_combat-6`) |
+| 1.20.1 | Fabric, Forge | Java 17+ | No required dependencies |
+| 1.21.1 | Fabric, NeoForge | Java 21+ | No required dependencies |
+| 26.1.2 (26.1.x) | Fabric, NeoForge | Java 25+ | No required dependencies |
+| 26.3 | Fabric, NeoForge | Java 25+ | No required dependencies |
 
-## 核心特性
+## Features
 
-### 单人同步与低延迟架构
+### Singleplayer Sync & Low-Latency Pipeline
 
-- **客户端与内置服务端交替锁步**：在内置服务端运行稳定时，使服务端与客户端按“服务端 1 刻、客户端 1 刻”严格交替推进，消除双线程自由漂移造成的拍频卡顿，并完整适配 `/tick rate` 与 `/tick freeze` 刻速指令。
-- **服务端卡顿自动脱锁与 3 秒稳定恢复**：当内置服务端低于当前目标刻速发生明显卡顿时，客户端立即脱锁保持流畅帧率与自由视角，待服务端连续稳定无卡顿满 3 秒（可配置）后再自动重新进入锁步。
-- **每刻实体同步与零刻对齐模式**：单人模式下内置服务端每刻推送实体位置，客户端在刻前排空本地回环数据包队列，默认启用零刻同步消除额外滞后，使受击音效、泛红、击退与动作紧密同步，同时对大角度转向自动保留短步平滑过渡以防朝向闪烁，并兼容各类自定义生物。
-- **载具去多余插值**：移除矿车与船在原版中额外叠加的强行插值延迟。
-- **实体与弹射物生成相位对齐**：修正新生成实体与 AI 发射弹射物在客户端首刻因历史坐标未对齐导致的瞬间回弹。
-- **客户端刻后局部刻重算**：在执行过逻辑刻的渲染帧中于刻结束后重算当帧局部刻，并同步推进时间基准避免长期漂移，消除渲染时刻回溯感。
-- **下落方块无缝着陆**：下落方块落地转化为静态方块后暂留渲染，等待所属区块段完成网格重建上传（兼容 Sodium 与 Embeddium）后再释放，消除着陆瞬间闪空。
-- **服务端真实碰撞箱调试显示**：可选配置项，在单人开启原版碰撞箱显示（F3 + B）时同屏以绿色线框显示内置服务端实体碰撞箱，便于直观校验同步精度。
+- **Alternating Client–Server Tick Lockstep**: Keeps the integrated server and client ticking in strict 1:1 alternation whenever the server is steady, eliminating beat stutter from free-running thread drift, with full support for `/tick rate` and `/tick freeze` on modern versions.
+- **Automatic Lag Unlock & Steady Recovery**: Immediately unlocks the client when the integrated server drops behind target tick rate so framerate and camera movement stay smooth, then re-engages lockstep after 3 seconds (configurable) of consecutive lag-free ticks.
+- **Every-Tick Entity Sync & Zero-Tick Alignment**: Broadcasts entity updates every tick in singleplayer and flushes the local in-memory loopback packet queue right before each client tick, syncing knockback, hit flashes, sounds, and movement on the same tick while preserving short-step easing on large yaw turns.
+- **Zero Extra Vehicle Lerp**: Removes the extra forced interpolation lag added by vanilla minecarts and boats.
+- **Entity & Projectile Spawn Phase Alignment**: Aligns initial previous-tick positions and rotations on spawn so newly spawned entities and AI projectiles never snap back from an outdated origin on their first frame.
+- **Time-Conserving Post-Tick Partial Tick Recalculation**: Recomputes frame `partialTick` right after client ticks finish while advancing the clock reference conservatively to prevent long-term drift.
+- **Seamless Falling Block Landing**: Holds landed falling blocks in a lightweight overlay until their chunk section finishes rebuilding and uploading (compatible with Sodium, Embeddium, and Rubidium), eliminating the one-frame vanish blink.
+- **Server Hitbox Debug Overlay**: Optional `renderServerHitboxes` setting draws true integrated-server entity hitboxes in green whenever vanilla hitboxes (`F3 + B`) are enabled in singleplayer.
 
-### 生物平滑动画与原版视觉修复
+### Smooth Mob Animations & Vanilla Visual Fixes
 
-- **生物身体与头部平滑转向**：取消原版站立时 15 度跳变阈值，改为每刻缓动追随头部；头部接近注视目标时平滑减速缓停，并支持可选的静止偏航贴合身体配置。
-- **恶魂蓄力膨胀与嘴部火球**（MC-165038）：恢复并优化自 1.3 起缺失的恶魂发射前蓄力膨胀动画（提供经典增强 `classic_enhanced` 与呼吸脉动 `pulsing` 两种风格，自动避让快乐恶魂变体），并修正火球从恶魂嘴部前方生成。
-- **凋灵偏航防抖与模型对齐**（MC-272049）：修复凋灵远距追击时主身左右高频抖动，并修正凋灵模型脊柱与尾部偏心、副头旋转枢轴偏移、左右副头索引反转与副头旋转缺失局部刻插值等问题。
-- **史莱姆挤压插值修复**：修复 1.12.2、1.16.5、1.20.1 与 1.21.1 中史莱姆历史挤压字段赋值顺序倒置导致的挤压动画未插值问题。
-- **近战击退同步延迟修复**（MC-297196）：解耦服务端冲量标记与首次位移广播，修复近战击退后生物原地迟滞 1～4 刻才飞出的黏手体验。
-- **骑乘视角水平零滞后与船转向修复**（MC-259512、MC-122731 与 MC-258579）：消除骑乘载具与坐骑时的水平鼠标 1 刻滞后、划船转向抖动与第三人称头部僵直（1.12.2 覆盖船只插值与第三人称头部惯性恢复）。
-- **26.3 分段步进插值抽搐热修**（MC-311974 与 MC-311976）：针对 26.3 专属修复新版步进插值器的初始刻偏置、先采样后步进顺序错误、重置漏清字段与缺少缓冲刻等问题。
-- **背包与坐骑栏 3D 预览丝滑插值**（MC-265935 与 MC-270630）：将物品栏界面中硬编码的 `1.0F` 局部刻替换为当前帧真实局部刻。
-- **轻点潜行与疾跑防视角二次弹跳**（MC-248973 与 MC-159163）：在本地主动切换潜行或疾跑后的短时间窗内预先过滤服务端滞后回传的个人输入位，同时完整保留着火、隐身、发光与压顶强制爬行等服务端权威状态。
-- **移动射击与攻击移动生物防箭矢误反弹**（MC-280250 与 MC-302221）：在 1.12.2、1.16.5、1.20.1、1.21.1 与 26.1.2 禁止客户端依据滞后幽灵碰撞箱擅自将箭矢本地反弹。
-- **1.21.1 附魔台 3D 书本动画修复**（MC-273464）：修正 1.21.1 附魔台界面 3D 书本翻页动画在渲染阶段误用错误局部刻导致的卡顿与跳帧问题。
-- **疣猪兽攻击与潜影贝转头插值**（MC-177259 与 MC-201952）：补齐疣猪兽挑头攻击（1.16.5 及以上）与潜影贝转头的帧间连续插值。
-- **1.21.1 经验球防抽搐与鱿鱼游动平滑**（MC-278249 与 MC-225422）：为 1.21.1 经验球补充高频同步与客户端平滑插值，并修复 1.12.2、1.16.5、1.20.1 与 1.21.1 客户端鱿鱼无速度向量导致的游动体态拉扯。
+- **Smooth Mob Body & Head Rotation**: Replaces vanilla's abrupt 15-degree standing body snap with continuous per-tick easing, adds gradual head deceleration when approaching the look target, and supports optional yaw-follows-body idle alignment.
+- **Ghast Charge Swell & Mouth-Level Fireballs** (`MC-165038`): Restores and refines the Ghast pre-fire swelling animation (`classic_enhanced` and `pulsing` styles, automatically excluding friendly Ghast variants) and spawns fireballs cleanly in front of the mouth.
+- **Wither Yaw Stabilization & Model Alignment** (`MC-272049`): Eliminates far-target body yaw oscillation, centers the off-axis ribcage and tail, fixes side-head rotation pivots, corrects swapped left/right side-head mapping, and interpolates side-head turning.
+- **Slime Squish Interpolation**: Fixes the reversed previous-squish update order in 1.12.2–1.21.1 (`prevSquishFactor` / `oSquish`) so Slime squish animates smoothly between ticks.
+- **Melee Knockback Delay Fix** (`MC-297196`): Eliminates the 1–4 tick hesitation before struck mobs start moving after receiving melee knockback.
+- **Riding Camera Lag & Boat Fixes** (`MC-259512`, `MC-122731`, `MC-258579`): Eliminates horizontal 1-tick mouse lag while riding, boat turning stutter, and stiff third-person head turning (on 1.12.2, covers boat lerp and third-person player head inertia).
+- **26.3 Step Interpolation Stutter Hotfix** (`MC-311974`, `MC-311976`): Fixes initial-tick bias, sample-before-step ordering, incomplete reset state, and buffer-tick gaps in 26.3's step interpolator.
+- **Smooth Inventory & Mount 3D Entity Preview** (`MC-265935`, `MC-270630`): Replaces the hardcoded `1.0F` partial tick in inventory entity rendering with the real frame partial tick.
+- **Rapid Sneak/Sprint Input Double-Bounce Guard** (`MC-248973`, `MC-159163`): Filters stale server echo-backs of local crouch/sprint flags inside a brief input window without overriding authoritative server states (burning, invisibility, glowing, forced crawling).
+- **Moving Projectile False Deflection Fix** (`MC-280250`, `MC-302221`): Prevents the client on 1.12.2–26.1.2 from locally bouncing arrows off stale entity hitboxes while shooting on the move.
+- **1.21.1 Enchanting Table Book Animation Fix** (`MC-273464`): Fixes choppy 3D enchanting book animation caused by passing the wrong delta tick during screen rendering.
+- **Hoglin Attack & Shulker Head Interpolation** (`MC-177259`, `MC-201952`): Adds smooth frame interpolation to Hoglin headbutt attacks (1.16.5+) and Shulker head turns.
+- **1.21.1 Experience Orb & Squid Smoothing** (`MC-278249`, `MC-225422`): Smooths 1.21.1 XP orb jitter and restores fluid client-side squid turning across 1.12.2–1.21.1.
 
-## 多人模式兼容性
+## Multiplayer Compatibility
 
-本模组仅安装在客户端时即可正常加入任意原版或模组服务器，所有纯客户端渲染与插值改进均会自动生效；若服务端也安装本模组，则可进一步激活服务端侧同步优化：
+SoloSync can be installed on the **client only** when joining any vanilla or modded server; installing it on the server as well unlocks server-side sync improvements:
 
-| 特性 | 仅客户端安装 | 客户端与服务端均安装 |
+| Feature Group | Client Only | Client & Server |
 | --- | --- | --- |
-| 单人交替锁步与每刻零刻同步 | 仅单人本地生效 | 仅单人本地生效 |
-| 局部刻重算、下落方块无缝着陆与界面 3D 预览插值 | 生效 | 生效 |
-| 生物身体平滑跟随、恶魂膨胀、凋灵模型、史莱姆、疣猪兽与潜影贝动画 | 生效 | 生效 |
-| 骑乘视角修复、防轻点输入双跳、箭矢防误反弹与 26.3 步进插值热修 | 生效 | 生效 |
-| 近战击退防延迟、弹射物首刻同步、生物头部减速、恶魂嘴部火球与凋灵偏航防抖 | 不生效 | 生效 |
+| Singleplayer lockstep & zero-tick entity sync | Singleplayer only | Singleplayer only |
+| Post-tick partial tick, seamless falling blocks & inventory 3D preview | Active | Active |
+| Mob body smoothing, Ghast swell, Wither model, Slime, Hoglin & Shulker animations | Active | Active |
+| Riding camera fixes, rapid input guard, arrow deflection guard & 26.3 interpolation hotfix | Active | Active |
+| Knockback delay fix, projectile spawn sync, mob head easing, Ghast mouth fireball & Wither yaw stabilization | Inactive | Active |
 
-## 配置文件与游戏内配置界面
+## Configuration & In-Game UI
 
-- **NeoForge**（1.21.1、26.1.2 与 26.3）：使用原生 TOML 配置 `config/solosync.toml`，并在游戏内模组列表中直接集成 NeoForge 原生自带配置界面，修改后即时生效。
-- **Forge**（1.12.2）：使用原生 Forge 配置 `config/solosync.cfg`，并在游戏内模组列表中直接集成 Forge 原生 `GuiConfig` 配置界面。
-- **Forge**（1.16.5 与 1.20.1）：使用原生 TOML 配置 `config/solosync.toml`，并在模组列表提供“配置”入口（1.20.1 优先软兼容 YACL 或 Cloth Config，1.16.5 优先软兼容 Cloth Config，未安装时自动启用内置轻量原生配置页）。
-- **Fabric**（1.16.5、1.20.1、1.21.1、26.1.2 与 26.3）：使用 JSON 配置 `config/solosync.json`，并提供 Mod Menu 可选软兼容入口（1.20.1 及以上优先软兼容 YACL 或 Cloth Config，1.16.5 优先软兼容 Cloth Config，未安装时自动启用内置轻量原生配置页）。
+- **NeoForge (1.21.1, 26.1.2, 26.3)**: Native `config/solosync.toml` with built-in NeoForge `ConfigurationScreen` integration.
+- **Forge (1.12.2)**: Native `config/solosync.cfg` with built-in Forge `GuiConfig` screen in the Mods menu.
+- **Forge (1.16.5, 1.20.1)**: Native `config/solosync.toml` with a Mods menu Config screen (soft-compatible with YACL on 1.20.1 and Cloth Config on 1.16.5/1.20.1, with a built-in fallback screen when neither is installed).
+- **Fabric (1.16.5, 1.20.1, 1.21.1, 26.1.2, 26.3)**: `config/solosync.json` with optional Mod Menu integration (soft-compatible with YACL on 1.20.1+ and Cloth Config on all Fabric versions, with a built-in fallback screen).
 
-以下是 `config/solosync.json` 的完整默认字段参考：
+<details>
+<summary>Default <code>config/solosync.json</code> reference</summary>
 
 ```json
 {
@@ -103,25 +125,25 @@
 }
 ```
 
-## 项目结构与本地构建
+</details>
 
-仓库采用“纯 Java 核心算法库 + 按 Minecraft 版本分治的多加载器工程”架构：
+## Project Structure & Building from Source
 
-- `core/`：不依赖任何 Minecraft 类的纯 Java 8 核心算法、状态机、配置模型与 JUnit 5 单元测试。
-- `versions/1.12.2/`：Minecraft 1.12.2 的 Forge 与 MixinBooter 适配模块（Gradle 8.13，Java 8 工具链）。
-- `versions/1.16.5/`：Minecraft 1.16.5 的 `common`、`fabric` 与 `forge` 模块（Gradle 8.13，Java 8 工具链；Fabric 产物同时兼容 1.16.2～1.16.5 与 Combat Test 8c）。
-- `versions/1.20.1/`：Minecraft 1.20.1 的 `common`、`fabric` 与 `forge` 模块（Gradle 8.13，Java 17）。
-- `versions/1.21.1/`：Minecraft 1.21.1 的 `common`、`fabric` 与 `neoforge` 模块（Gradle 8.13，Java 21）。
-- `versions/26.1.2/`：Minecraft 26.1.2 的 `common`、`fabric` 与 `neoforge` 模块（Gradle 9.5.1，Java 25）。
-- `versions/26.3/`：Minecraft 26.3 的 `common`、`fabric` 与 `neoforge` 模块（Gradle 9.5.1，Java 25）。
+SoloSync separates pure Java 8 algorithms from version-specific loader modules:
 
-### 运行单元测试与构建
+- `core/` — Minecraft-independent Java 8 state machines, math utilities, config model, and JUnit 5 unit tests.
+- `versions/1.12.2/` — Forge + MixinBooter module (Gradle 8.13, Java 8 toolchain).
+- `versions/1.16.5/` — `common`, `fabric`, and `forge` modules (Gradle 8.13, Java 8 toolchain).
+- `versions/1.20.1/` — `common`, `fabric`, and `forge` modules (Gradle 8.13, Java 17).
+- `versions/1.21.1/` — `common`, `fabric`, and `neoforge` modules (Gradle 8.13, Java 21).
+- `versions/26.1.2/` — `common`, `fabric`, and `neoforge` modules (Gradle 9.5.1, Java 25).
+- `versions/26.3/` — `common`, `fabric`, and `neoforge` modules (Gradle 9.5.1, Java 25).
 
 ```bash
-# 运行核心模块单元测试
+# Run core unit tests
 gradle -p core test
 
-# 按需构建各 Minecraft 版本的对应产物
+# Build target Minecraft versions
 gradle -p versions/1.12.2 :forge:build
 gradle -p versions/1.16.5 :fabric:build :forge:build
 gradle -p versions/1.20.1 :fabric:build :forge:build
@@ -130,6 +152,6 @@ gradle -p versions/26.1.2 :fabric:build :neoforge:build
 gradle -p versions/26.3 :fabric:build :neoforge:build
 ```
 
-## 开源许可
+## License
 
-本项目以 [MIT License](LICENSE) 协议开源。
+Licensed under the [MIT License](LICENSE).
