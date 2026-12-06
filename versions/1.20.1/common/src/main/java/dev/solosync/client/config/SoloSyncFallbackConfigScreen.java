@@ -1,7 +1,7 @@
 package dev.solosync.client.config;
 
 import dev.solosync.core.SoloSyncConfig;
-import dev.solosync.core.SoloSyncConstants;
+import dev.solosync.core.SoloSyncConfigSchema;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
@@ -14,10 +14,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
- * 1.20.1 无外部配置库依赖时的轻量原生兜底配置界面。
+ * 1.20.1 无外部配置库依赖时的轻量原生兜底配置界面（由 SoloSyncConfigSchema 统一驱动）。
  * 当未安装 YACL 与 Cloth Config 时仍可在游戏内分页调整全部核心开关与档位参数。
  */
 public final class SoloSyncFallbackConfigScreen extends Screen {
@@ -25,17 +26,6 @@ public final class SoloSyncFallbackConfigScreen extends Screen {
     private static final int ROWS_PER_PAGE = 6;
     private static final int COLS = 2;
     private static final int ITEMS_PER_PAGE = ROWS_PER_PAGE * COLS;
-
-    private static final List<Double> RECOVERY_PRESETS = List.of(0.5, 1.0, 2.0, 3.0, 5.0, 10.0, 15.0, 30.0);
-    private static final List<Long> HOLD_MS_PRESETS = List.of(50L, 100L, 150L, 250L, 400L, 750L, 1000L, 2000L);
-    private static final List<Long> INPUT_GUARD_MS_PRESETS = List.of(50L, 100L, 150L, 200L, 250L, 350L, 450L, 600L);
-    private static final List<Float> BODY_EASE_PRESETS = List.of(0.05f, 0.10f, 0.15f, 0.20f, 0.25f, 0.35f, 0.50f, 0.75f, 1.00f);
-    private static final List<Float> YAW_FOLLOW_PRESETS = List.of(0.02f, 0.05f, 0.08f, 0.12f, 0.18f, 0.25f, 0.35f, 0.50f);
-    private static final List<Float> SLOW_ZONE_PRESETS = List.of(5.0f, 10.0f, 15.0f, 20.0f, 30.0f, 45.0f, 60.0f, 90.0f);
-    private static final List<String> GHAST_STYLES = List.of(
-            SoloSyncConstants.GHAST_STYLE_CLASSIC_ENHANCED,
-            SoloSyncConstants.GHAST_STYLE_PULSING
-    );
 
     private final Screen parent;
     private final Runnable onSaved;
@@ -58,46 +48,33 @@ public final class SoloSyncFallbackConfigScreen extends Screen {
 
     private void registerEntries() {
         SoloSyncConfig cfg = this.draft;
-        addBool("tickLockstep", () -> cfg.tickLockstep, v -> cfg.tickLockstep = v);
-        addBool("unlockOnServerLag", () -> cfg.unlockOnServerLag, v -> cfg.unlockOnServerLag = v);
-        addCycle("lockstepRecoverySeconds", RECOVERY_PRESETS, () -> nearest(RECOVERY_PRESETS, cfg.lockstepRecoverySeconds),
-                v -> cfg.lockstepRecoverySeconds = v, v -> Component.literal(v + "s"));
-        addBool("syncEntityPositionsEveryTick", () -> cfg.syncEntityPositionsEveryTick, v -> cfg.syncEntityPositionsEveryTick = v);
-        addBool("zeroTickEntitySync", () -> cfg.zeroTickEntitySync, v -> cfg.zeroTickEntitySync = v);
-        addBool("vehicleZeroExtraLerp", () -> cfg.vehicleZeroExtraLerp, v -> cfg.vehicleZeroExtraLerp = v);
-        addBool("fixEntitySpawnPhase", () -> cfg.fixEntitySpawnPhase, v -> cfg.fixEntitySpawnPhase = v);
-        addBool("smoothFallingBlockLanding", () -> cfg.smoothFallingBlockLanding, v -> cfg.smoothFallingBlockLanding = v);
-        addCycle("fallingBlockMaxHoldMs", HOLD_MS_PRESETS, () -> nearestLong(HOLD_MS_PRESETS, cfg.fallingBlockMaxHoldMs),
-                v -> cfg.fallingBlockMaxHoldMs = v, v -> Component.literal(v + "ms"));
-        addBool("recomputePartialTickAfterClientTick", () -> cfg.recomputePartialTickAfterClientTick, v -> cfg.recomputePartialTickAfterClientTick = v);
+        for (SoloSyncConfigSchema.OptionSpec<?> spec : SoloSyncConfigSchema.optionsForVersion(SoloSyncConfigSchema.MC_1_20_1)) {
+            if (spec instanceof SoloSyncConfigSchema.BoolOption opt) {
+                addBool(opt.key, () -> opt.get(cfg), v -> opt.set(cfg, v));
+            } else if (spec instanceof SoloSyncConfigSchema.DoubleOption opt) {
+                addCycle(opt.key, opt.presets, () -> SoloSyncConfigSchema.nearestDouble(opt.presets, opt.get(cfg)),
+                        v -> opt.set(cfg, v), v -> formatNumber(opt.displayFormat, v));
+            } else if (spec instanceof SoloSyncConfigSchema.FloatOption opt) {
+                addCycle(opt.key, opt.presets, () -> SoloSyncConfigSchema.nearestFloat(opt.presets, opt.get(cfg)),
+                        v -> opt.set(cfg, v), v -> formatNumber(opt.displayFormat, v));
+            } else if (spec instanceof SoloSyncConfigSchema.LongOption opt) {
+                addCycle(opt.key, opt.presets, () -> SoloSyncConfigSchema.nearestLong(opt.presets, opt.get(cfg)),
+                        v -> opt.set(cfg, v), v -> formatNumber(opt.displayFormat, v));
+            } else if (spec instanceof SoloSyncConfigSchema.ChoiceOption opt) {
+                addCycle(opt.key, opt.choices, () -> opt.get(cfg), v -> opt.set(cfg, v),
+                        v -> Component.translatable("solosync.configuration." + opt.key + "." + v));
+            }
+        }
+    }
 
-        addBool("smoothMobBodyRotation", () -> cfg.smoothMobBodyRotation, v -> cfg.smoothMobBodyRotation = v);
-        addCycle("mobBodyEaseFactor", BODY_EASE_PRESETS, () -> nearestFloat(BODY_EASE_PRESETS, cfg.mobBodyEaseFactor),
-                v -> cfg.mobBodyEaseFactor = v, v -> Component.literal(String.format(Locale.ROOT, "%.2f", v)));
-        addBool("mobYawFollowsBody", () -> cfg.mobYawFollowsBody, v -> cfg.mobYawFollowsBody = v);
-        addCycle("mobYawFollowBodyFactor", YAW_FOLLOW_PRESETS, () -> nearestFloat(YAW_FOLLOW_PRESETS, cfg.mobYawFollowBodyFactor),
-                v -> cfg.mobYawFollowBodyFactor = v, v -> Component.literal(String.format(Locale.ROOT, "%.2f", v)));
-        addBool("smoothMobHeadRotation", () -> cfg.smoothMobHeadRotation, v -> cfg.smoothMobHeadRotation = v);
-        addCycle("mobHeadSlowZoneDegrees", SLOW_ZONE_PRESETS, () -> nearestFloat(SLOW_ZONE_PRESETS, cfg.mobHeadSlowZoneDegrees),
-                v -> cfg.mobHeadSlowZoneDegrees = v, v -> Component.literal(v.intValue() + "°"));
-        addBool("ghastChargeSwellAnimation", () -> cfg.ghastChargeSwellAnimation, v -> cfg.ghastChargeSwellAnimation = v);
-        addCycle("ghastSwellStyle", GHAST_STYLES, () -> cfg.ghastSwellStyle,
-                v -> cfg.ghastSwellStyle = v, v -> Component.translatable("solosync.configuration.ghastSwellStyle." + v));
-        addBool("ghastFireballMouthSpawn", () -> cfg.ghastFireballMouthSpawn, v -> cfg.ghastFireballMouthSpawn = v);
-        addBool("fixWitherFarTargetYawJitter", () -> cfg.fixWitherFarTargetYawJitter, v -> cfg.fixWitherFarTargetYawJitter = v);
-        addBool("fixWitherModelAndHeads", () -> cfg.fixWitherModelAndHeads, v -> cfg.fixWitherModelAndHeads = v);
-        addBool("interpolateSlimeSquish", () -> cfg.interpolateSlimeSquish, v -> cfg.interpolateSlimeSquish = v);
-
-        addBool("fixKnockbackSyncDelay", () -> cfg.fixKnockbackSyncDelay, v -> cfg.fixKnockbackSyncDelay = v);
-        addBool("fixRidingCameraLagAndBoatJitter", () -> cfg.fixRidingCameraLagAndBoatJitter, v -> cfg.fixRidingCameraLagAndBoatJitter = v);
-        addBool("smoothInventoryEntityPreview", () -> cfg.smoothInventoryEntityPreview, v -> cfg.smoothInventoryEntityPreview = v);
-        addBool("fixRapidInputPoseDoubleBounce", () -> cfg.fixRapidInputPoseDoubleBounce, v -> cfg.fixRapidInputPoseDoubleBounce = v);
-        addCycle("localInputGuardWindowMs", INPUT_GUARD_MS_PRESETS, () -> nearestLong(INPUT_GUARD_MS_PRESETS, cfg.localInputGuardWindowMs),
-                v -> cfg.localInputGuardWindowMs = v, v -> Component.literal(v + "ms"));
-        addBool("fixMovingProjectileClientDeflection", () -> cfg.fixMovingProjectileClientDeflection, v -> cfg.fixMovingProjectileClientDeflection = v);
-        addBool("smoothHoglinAndShulkerAnimations", () -> cfg.smoothHoglinAndShulkerAnimations, v -> cfg.smoothHoglinAndShulkerAnimations = v);
-        addBool("smoothSquidMovement", () -> cfg.smoothSquidMovement, v -> cfg.smoothSquidMovement = v);
-        addBool("renderServerHitboxes", () -> cfg.renderServerHitboxes, v -> cfg.renderServerHitboxes = v);
+    private static Component formatNumber(SoloSyncConfigSchema.DisplayFormat format, Number value) {
+        return switch (format) {
+            case SECONDS -> Component.literal(value + "s");
+            case MILLIS -> Component.literal(value + "ms");
+            case DECIMAL_2 -> Component.literal(String.format(Locale.ROOT, "%.2f", value.doubleValue()));
+            case DEGREES -> Component.literal(value.intValue() + "°");
+            default -> Component.literal(String.valueOf(value));
+        };
     }
 
     private void addBool(String key, Supplier<Boolean> getter, Consumer<Boolean> setter) {
@@ -107,7 +84,7 @@ public final class SoloSyncFallbackConfigScreen extends Screen {
     }
 
     private <T> void addCycle(String key, List<T> values, Supplier<T> getter, Consumer<T> setter,
-                              java.util.function.Function<T, Component> formatter) {
+                              Function<T, Component> formatter) {
         entries.add((x, y, w, h) -> CycleButton.<T>builder(formatter)
                 .withValues(values)
                 .withInitialValue(getter.get())
@@ -189,44 +166,5 @@ public final class SoloSyncFallbackConfigScreen extends Screen {
         if (this.minecraft != null) {
             this.minecraft.setScreen(this.parent);
         }
-    }
-
-    private static double nearest(List<Double> presets, double value) {
-        double best = presets.get(0);
-        double bestDiff = Math.abs(best - value);
-        for (double p : presets) {
-            double d = Math.abs(p - value);
-            if (d < bestDiff) {
-                best = p;
-                bestDiff = d;
-            }
-        }
-        return best;
-    }
-
-    private static long nearestLong(List<Long> presets, long value) {
-        long best = presets.get(0);
-        long bestDiff = Math.abs(best - value);
-        for (long p : presets) {
-            long d = Math.abs(p - value);
-            if (d < bestDiff) {
-                best = p;
-                bestDiff = d;
-            }
-        }
-        return best;
-    }
-
-    private static float nearestFloat(List<Float> presets, float value) {
-        float best = presets.get(0);
-        float bestDiff = Math.abs(best - value);
-        for (float p : presets) {
-            float d = Math.abs(p - value);
-            if (d < bestDiff) {
-                best = p;
-                bestDiff = d;
-            }
-        }
-        return best;
     }
 }

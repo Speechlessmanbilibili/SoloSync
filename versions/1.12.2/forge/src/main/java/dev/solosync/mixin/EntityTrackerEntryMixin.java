@@ -3,6 +3,7 @@ package dev.solosync.mixin;
 import dev.solosync.core.SoloSyncConfig;
 import dev.solosync.core.TickLockstepController;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityTracker;
 import net.minecraft.entity.EntityTrackerEntry;
 import net.minecraft.entity.IProjectile;
 import net.minecraft.entity.passive.EntitySquid;
@@ -29,6 +30,15 @@ public abstract class EntityTrackerEntryMixin {
 
     /** 静止挂件等极低频实体的原版同步周期阈值（原版画与展示框为 Integer.MAX_VALUE） */
     private static final int STATIC_ENTITY_INTERVAL_THRESHOLD = 1000;
+
+    @Shadow
+    private long encodedPosX;
+
+    @Shadow
+    private long encodedPosY;
+
+    @Shadow
+    private long encodedPosZ;
 
     @Shadow
     @Final
@@ -60,10 +70,23 @@ public abstract class EntityTrackerEntryMixin {
             )
     )
     private int solosync$adjustUpdateFrequency(EntityTrackerEntry instance) {
-        if (this.updateFrequency <= 0 || this.updateFrequency >= STATIC_ENTITY_INTERVAL_THRESHOLD) {
+        SoloSyncConfig cfg = SoloSyncConfig.get();
+        if (this.updateFrequency <= 0) {
             return this.updateFrequency;
         }
-        SoloSyncConfig cfg = SoloSyncConfig.get();
+        if (this.updateFrequency >= STATIC_ENTITY_INTERVAL_THRESHOLD) {
+            // 修复 MC-44654：末地水晶、药水云等超长周期实体被传送或活塞推动时，仅在编码位移达到原版发送阈值（平方和 >= 128）时放行同步 1 次
+            if (cfg.fixStaticEntityTeleportSync && this.updateCounter > 0) {
+                long dx = EntityTracker.getPositionLong(this.trackedEntity.posX) - this.encodedPosX;
+                long dy = EntityTracker.getPositionLong(this.trackedEntity.posY) - this.encodedPosY;
+                long dz = EntityTracker.getPositionLong(this.trackedEntity.posZ) - this.encodedPosZ;
+                if (Math.abs(dx) >= 12L || Math.abs(dy) >= 12L || Math.abs(dz) >= 12L
+                        || (dx * dx + dy * dy + dz * dz) >= 128L) {
+                    return 1;
+                }
+            }
+            return this.updateFrequency;
+        }
         MinecraftServer server = this.trackedEntity.world != null
                 ? this.trackedEntity.world.getMinecraftServer()
                 : null;

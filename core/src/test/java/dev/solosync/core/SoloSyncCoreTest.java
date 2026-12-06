@@ -1,14 +1,21 @@
 package dev.solosync.core;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -459,5 +466,158 @@ class SoloSyncCoreTest {
         assertFalse(controller.isLocked());
         assertFalse(controller.isSingleplayerSessionActive());
         assertTrue(controller.isLanPublished());
+    }
+
+    @Test
+    void configSchemaCoversAllConfigFieldsAndBaseI18nFiles() throws Exception {
+        Set<String> schemaKeys = new HashSet<>();
+        for (SoloSyncConfigSchema.OptionSpec<?> spec : SoloSyncConfigSchema.allOptions()) {
+            assertTrue(schemaKeys.add(spec.key), "Schema 配置键不允许重复: " + spec.key);
+            assertNotEquals(0, spec.versionMask, "Schema 配置项版本掩码不可为空: " + spec.key);
+        }
+
+        // 反射核对 SoloSyncConfig 全部 public 实例字段均已登记到 Schema
+        for (Field field : SoloSyncConfig.class.getDeclaredFields()) {
+            int mods = field.getModifiers();
+            if (Modifier.isPublic(mods) && !Modifier.isStatic(mods)) {
+                assertTrue(schemaKeys.contains(field.getName()),
+                        "SoloSyncConfig 字段未登记到 SoloSyncConfigSchema: " + field.getName());
+            }
+        }
+        assertEquals(schemaKeys.size(), SoloSyncConfigSchema.allOptions().size());
+
+        // 校验全部 4 个主语言源文件中均存在完整的分类、配置项、tooltip 与枚举选项译文
+        Path repoRoot = Paths.get("").toAbsolutePath();
+        if (!Files.isDirectory(repoRoot.resolve("i18n"))) {
+            repoRoot = repoRoot.getParent();
+        }
+        Path i18nBase = repoRoot.resolve("i18n").resolve("base");
+        assertTrue(Files.isDirectory(i18nBase), "应定位到仓库 i18n/base 目录: " + i18nBase);
+
+        String[] locales = {"en_us.json", "zh_cn.json", "zh_tw.json", "lzh.json"};
+        for (String locale : locales) {
+            Path file = i18nBase.resolve(locale);
+            String jsonText = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+            JsonObject obj = JsonParser.parseString(jsonText).getAsJsonObject();
+            for (SoloSyncConfigSchema.Category cat : SoloSyncConfigSchema.Category.values()) {
+                assertTrue(obj.has("solosync.configuration." + cat.key),
+                        locale + " 缺少分组译文: " + cat.key);
+                assertTrue(obj.has("solosync.configuration." + cat.key + ".tooltip"),
+                        locale + " 缺少分组提示译文: " + cat.key);
+            }
+            for (SoloSyncConfigSchema.OptionSpec<?> spec : SoloSyncConfigSchema.allOptions()) {
+                assertTrue(obj.has("solosync.configuration." + spec.key),
+                        locale + " 缺少配置项译文: " + spec.key);
+                assertTrue(obj.has("solosync.configuration." + spec.key + ".tooltip"),
+                        locale + " 缺少配置项提示译文: " + spec.key);
+                if (spec instanceof SoloSyncConfigSchema.ChoiceOption) {
+                    SoloSyncConfigSchema.ChoiceOption choice = (SoloSyncConfigSchema.ChoiceOption) spec;
+                    for (String val : choice.choices) {
+                        assertTrue(obj.has("solosync.configuration." + choice.key + "." + val),
+                                locale + " 缺少枚举值译文: " + choice.key + "." + val);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void nanoPartialTickConservesTimeAndClampsSafely() {
+        PartialTickCalculator.NanoTimeConservingUpdate normal =
+                PartialTickCalculator.computeTimeConservingUpdateNanos(0.20f, 10_000_000L, 50.0f);
+        assertEquals(10_000_000L, normal.consumedNanos);
+        assertEquals(0.40f, normal.updatedPartial, 1e-5f);
+
+        // 超过单刻上限时仅消费至 MAX_PARTIAL_TICK 对应的安全纳秒量，剩余保留给下一帧
+        PartialTickCalculator.NanoTimeConservingUpdate capped =
+                PartialTickCalculator.computeTimeConservingUpdateNanos(0.90f, 20_000_000L, 50.0f);
+        assertTrue(capped.consumedNanos > 4_900_000L && capped.consumedNanos < 5_000_000L);
+        assertTrue(capped.updatedPartial < 1.0f && capped.updatedPartial > 0.99f);
+
+        assertEquals(0.0f, PartialTickCalculator.clampPartialTick(Float.NaN), 1e-6f);
+        assertEquals(0.0f, PartialTickCalculator.clampPartialTick(-0.5f), 1e-6f);
+        assertEquals(PartialTickCalculator.MAX_PARTIAL_TICK, PartialTickCalculator.clampPartialTick(1.5f), 1e-6f);
+    }
+
+    @Test
+    void lockstepPauseUnpauseDoesNotUnlockAndPllProducesContinuousPhase() {
+        SoloSyncConfig cfg = new SoloSyncConfig();
+        cfg.lockstepRecoverySeconds = 0.5;
+        cfg.nanosecondPhaseLockedTimer = true;
+        SoloSyncConfig.setForTesting(cfg);
+
+        TickLockstepController controller = TickLockstepController.getInstance();
+        long tickNanos = SoloSyncConstants.DEFAULT_NANOS_PER_TICK;
+        long now = 10_000_000_000L;
+        controller.beginSingleplayerSession(now);
+        for (int i = 0; i < 15; i++) {
+            long waited = controller.beforeServerTick(now, tickNanos, false, false);
+            assertEquals(0L, waited);
+            controller.afterServerTick(now + 4_000_000L, tickNanos, false);
+            controller.afterClientTick();
+            now += tickNanos;
+        }
+        assertTrue(controller.isLocked());
+
+        // 模拟服务端刻执行中途玩家按下 ESC（afterServerTick 在暂停态后完成），取消暂停后仍应保持锁步
+        controller.beforeServerTick(now, tickNanos, false, false);
+        controller.setPaused(true, now + 1_000_000L);
+        controller.afterServerTick(now + 4_000_000L, tickNanos, false);
+        long afterPause = now + 5_000_000_000L;
+        controller.setPaused(false, afterPause);
+        assertTrue(controller.isLocked(), "服务端刻中途按下暂停并恢复后应保持锁步，不应触发 3 秒脱锁窗口");
+
+        // 模拟 144Hz 帧采样：服务端出刻后 3.5ms 消费新刻，锁相目标局部刻应贴近真实相位而非硬归零
+        controller.beforeServerTick(afterPause, tickNanos, false, false);
+        long serverDone = afterPause + 4_000_000L;
+        controller.afterServerTick(serverDone, tickNanos, false);
+        TickLockstepController.ClientTickSchedule consume =
+                controller.coordinateClientTick(0, false, false, serverDone + 3_500_000L, false);
+        assertEquals(1, consume.tickCount);
+        assertEquals(TickLockstepController.TimerPhaseAction.RESET_TO_ZERO, consume.phaseAction);
+        assertTrue(consume.targetPartialTick > 0.05f && consume.targetPartialTick < 0.25f,
+                "连续纳秒锁相目标局部刻应反映真实经过比例，实际=" + consume.targetPartialTick);
+        controller.afterClientTick();
+
+        // 客户端计时器提前满刻（距上次服务端仅 30ms）时，HOLD_AT_END 仍应给出合理相位目标而非倒退
+        TickLockstepController.ClientTickSchedule early =
+                controller.coordinateClientTick(1, false, false, serverDone + 30_000_000L, false);
+        assertEquals(0, early.tickCount);
+        assertEquals(TickLockstepController.TimerPhaseAction.HOLD_AT_END, early.phaseAction);
+        assertTrue(early.targetPartialTick > 0.5f && early.targetPartialTick <= PartialTickCalculator.MAX_PARTIAL_TICK);
+        assertTrue(controller.isLocked());
+
+        // 兼容负值单调时钟（部分虚拟化环境 System.nanoTime 可能返回负数）
+        controller.endSingleplayerSession();
+        long negNow = -50_000_000_000L;
+        controller.beginSingleplayerSession(negNow);
+        for (int i = 0; i < 15; i++) {
+            controller.beforeServerTick(negNow, tickNanos, false, false);
+            controller.afterServerTick(negNow + 4_000_000L, tickNanos, false);
+            controller.afterClientTick();
+            negNow += tickNanos;
+        }
+        assertTrue(controller.isLocked(), "负值单调时钟下锁步也应正常激活");
+        assertTrue(controller.hasServerPhaseAnchor());
+
+        // 验证 FloatOption 转十进制双精度不会引入二进制尾数扩张导致 0.05 被配置下限拒绝
+        assertEquals(0.05, SoloSyncConfigSchema.floatToExactDecimalDouble(0.05f), 0.0);
+        assertEquals(0.12, SoloSyncConfigSchema.floatToExactDecimalDouble(0.12f), 0.0);
+    }
+
+    @Test
+    void safeTrigTableIndexPrevents32BitOverflowAtHugeAngles() {
+        float[] testAngles = {70_000.0f, 210_000.0f, -512_345.6f, 1.0e11f};
+        for (float angle : testAngles) {
+            int sinIdx = MobAnimationMath.safeSinTableIndex(angle);
+            int cosIdx = MobAnimationMath.safeCosTableIndex(angle);
+            assertTrue(sinIdx >= 0 && sinIdx < 65536, "sin 查表索引越界: " + sinIdx);
+            assertTrue(cosIdx >= 0 && cosIdx < 65536, "cos 查表索引越界: " + cosIdx);
+
+            double tableSin = Math.sin(sinIdx * (Math.PI * 2.0) / 65536.0);
+            double tableCos = Math.sin(cosIdx * (Math.PI * 2.0) / 65536.0);
+            assertEquals(Math.sin(angle), tableSin, 2e-3, "大角度 sin 查表精度偏差过大: angle=" + angle);
+            assertEquals(Math.cos(angle), tableCos, 2e-3, "大角度 cos 查表精度偏差过大: angle=" + angle);
+        }
     }
 }

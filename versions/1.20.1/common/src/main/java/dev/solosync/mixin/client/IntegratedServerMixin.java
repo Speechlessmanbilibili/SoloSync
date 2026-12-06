@@ -1,9 +1,13 @@
 package dev.solosync.mixin.client;
 
+import dev.solosync.access.MinecraftServerClockAccessor;
+import dev.solosync.client.SoloSyncClientRuntime;
 import dev.solosync.core.SoloSyncConstants;
 import dev.solosync.core.TickLockstepController;
 import net.minecraft.Util;
 import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.server.MinecraftServer;
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -39,7 +43,15 @@ public abstract class IntegratedServerMixin {
         TickLockstepController.getInstance().endSingleplayerSession();
     }
 
-    @Inject(method = "tickServer", at = @At("HEAD"))
+    @Inject(
+            method = "tickServer",
+            at = @At(
+                    value = "FIELD",
+                    target = "Lnet/minecraft/client/server/IntegratedServer;paused:Z",
+                    opcode = Opcodes.PUTFIELD,
+                    shift = At.Shift.AFTER
+            )
+    )
     private void solosync$syncPauseState(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
         long now = Util.getNanos();
         IntegratedServer self = (IntegratedServer) (Object) this;
@@ -57,9 +69,13 @@ public abstract class IntegratedServerMixin {
             )
     )
     private void solosync$beforeSuperTickServer(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
-        TickLockstepController.getInstance().beforeServerTick(
+        long waitedNanos = TickLockstepController.getInstance().beforeServerTick(
                 Util.getNanos(), SoloSyncConstants.DEFAULT_NANOS_PER_TICK, false, true
         );
+        MinecraftServer server = (MinecraftServer) (Object) this;
+        if (waitedNanos > 0L && server instanceof MinecraftServerClockAccessor clockAccessor) {
+            clockAccessor.solosync$compensateTickDeadlineNanos(waitedNanos);
+        }
     }
 
     @Inject(
@@ -71,6 +87,8 @@ public abstract class IntegratedServerMixin {
             )
     )
     private void solosync$afterSuperTickServer(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
+        MinecraftServer server = (MinecraftServer) (Object) this;
+        SoloSyncClientRuntime.fenceLocalNettyChannels(server);
         TickLockstepController.getInstance().afterServerTick(
                 Util.getNanos(), SoloSyncConstants.DEFAULT_NANOS_PER_TICK, false
         );

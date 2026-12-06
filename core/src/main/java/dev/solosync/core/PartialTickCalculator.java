@@ -25,6 +25,19 @@ public final class PartialTickCalculator {
         }
     }
 
+    /**
+     * 局部刻纳秒级时间守恒重算结果：consumedNanos 为应加到 lastNanos 的精确纳秒数，updatedPartial 为同步后的最新局部刻。
+     */
+    public static final class NanoTimeConservingUpdate {
+        public final long consumedNanos;
+        public final float updatedPartial;
+
+        public NanoTimeConservingUpdate(long consumedNanos, float updatedPartial) {
+            this.consumedNanos = consumedNanos;
+            this.updatedPartial = updatedPartial;
+        }
+    }
+
     private PartialTickCalculator() {
     }
 
@@ -71,6 +84,38 @@ public final class PartialTickCalculator {
         }
         float updated = clamp(safeBase + ((float) consumedMs / msPerTick));
         return new TimeConservingUpdate(consumedMs, updated);
+    }
+
+    /**
+     * 计算纳秒级严格时间守恒的局部刻重算结果，彻底消除 240Hz 及以上高刷屏上的整毫秒截断量化误差。
+     *
+     * @param basePartialTick 刻前或锁相后记录的局部刻
+     * @param elapsedNanos    从上次纳秒基准到当前时刻经过的纳秒数
+     * @param msPerTick       当前生效的单刻毫秒数（支持 /tick rate 动态刻速）
+     * @return 包含同步推进纳秒数与新局部刻的结果对象
+     */
+    public static NanoTimeConservingUpdate computeTimeConservingUpdateNanos(float basePartialTick, long elapsedNanos, float msPerTick) {
+        float safeBase = Float.isFinite(basePartialTick) ? clamp(basePartialTick) : 0.0f;
+        if (elapsedNanos <= 0L || msPerTick <= 0.0f || !Float.isFinite(msPerTick)) {
+            return new NanoTimeConservingUpdate(0L, safeBase);
+        }
+        double nanosPerTick = (double) msPerTick * 1_000_000.0;
+        double maxAddablePartial = Math.max(0.0, (double) MAX_PARTIAL_TICK - (double) safeBase);
+        long maxConsumableNanos = (long) Math.floor(maxAddablePartial * nanosPerTick);
+        long consumedNanos = Math.min(elapsedNanos, Math.max(0L, maxConsumableNanos));
+        if (consumedNanos <= 0L) {
+            return new NanoTimeConservingUpdate(0L, safeBase);
+        }
+        float updated = clamp((float) ((double) safeBase + ((double) consumedNanos / nanosPerTick)));
+        return new NanoTimeConservingUpdate(consumedNanos, updated);
+    }
+
+    /** 将局部刻安全钳制到 [0.0f, MAX_PARTIAL_TICK] */
+    public static float clampPartialTick(float value) {
+        if (!Float.isFinite(value)) {
+            return 0.0f;
+        }
+        return clamp(value);
     }
 
     private static float clamp(float value) {

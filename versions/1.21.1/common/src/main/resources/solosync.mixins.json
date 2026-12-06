@@ -2,8 +2,15 @@
   "required": true,
   "minVersion": "0.8",
   "package": "dev.solosync.mixin",
+  "plugin": "dev.solosync.mixin.SoloSyncMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "MthSinCosMixin",
+    "MinecraftServerClockMixin",
+    "ConnectionChannelMixin",
+    "ChunkMapTickMixin",
+    "ServerChunkCacheMixin",
+    "ServerLevelMixin",
     "ServerEntityMixin",
     "EntitySpawnPhaseMixin",
     "LivingEntityMixin",
@@ -20,6 +27,7 @@
     "SquidMixin"
   ],
   "client": [
+    "client.BlockableEventLoopMixin",
     "client.IntegratedServerMixin",
     "client.DeltaTrackerTimerMixin",
     "client.MinecraftClientMixin",

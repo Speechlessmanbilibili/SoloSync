@@ -10,6 +10,8 @@ import net.minecraft.entity.Entity;
 import net.minecraft.network.datasync.EntityDataManager;
 import net.minecraft.network.play.server.SDestroyEntitiesPacket;
 import net.minecraft.network.play.server.SEntityMetadataPacket;
+import net.minecraft.network.play.server.SEntityPacket;
+import net.minecraft.util.math.vector.Vector3d;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -29,6 +31,9 @@ public abstract class ClientPacketListenerMixin {
     /** 超过该平方距离（32 格）视为长距离传送，直接刷新历史坐标避免画面拉影 */
     private static final double TELEPORT_SNAP_DISTANCE_SQ = 32.0 * 32.0;
 
+    /** 纯旋转包复用同步基准坐标的安全距离阈值平方（16 格），防范未同步基准的第三方模组实体 */
+    private static final double ROTATION_PACKET_BASE_GUARD_SQ = 16.0 * 16.0;
+
     @Shadow
     private ClientWorld level;
 
@@ -40,8 +45,23 @@ public abstract class ClientPacketListenerMixin {
             )
     )
     private void solosync$applyZeroTickMove(Entity entity, double x, double y, double z,
-                                            float yRot, float xRot, int steps, boolean teleport) {
-        this.solosync$dispatchEntityLerp(entity, x, y, z, yRot, xRot, steps, teleport);
+                                            float yRot, float xRot, int steps, boolean teleport,
+                                            SEntityPacket packet) {
+        double targetX = x;
+        double targetY = y;
+        double targetZ = z;
+        // 修复 MC-255263：纯旋转包原版误把当前插值半途坐标传入 lerpTo 导致位移插值被截断，改用最新同步位置基准
+        if (!packet.hasPosition() && packet.hasRotation()
+                && SoloSyncConfig.get().fixRotationPacketBreaksLerp
+                && !(entity instanceof ClientPlayerEntity)) {
+            Vector3d syncedBase = entity.getPacketCoordinates();
+            if (syncedBase != null && syncedBase.distanceToSqr(x, y, z) <= ROTATION_PACKET_BASE_GUARD_SQ) {
+                targetX = syncedBase.x;
+                targetY = syncedBase.y;
+                targetZ = syncedBase.z;
+            }
+        }
+        this.solosync$dispatchEntityLerp(entity, targetX, targetY, targetZ, yRot, xRot, steps, teleport);
     }
 
     @Redirect(

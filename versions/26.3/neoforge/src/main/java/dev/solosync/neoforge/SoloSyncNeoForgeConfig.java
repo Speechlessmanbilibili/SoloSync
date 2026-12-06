@@ -1,13 +1,18 @@
 package dev.solosync.neoforge;
 
 import dev.solosync.core.SoloSyncConfig;
+import dev.solosync.core.SoloSyncConfigSchema;
 import dev.solosync.core.SoloSyncConstants;
 import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.TranslatableEnum;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
 /**
- * SoloSync 26.3 的 NeoForge 原生 TOML 配置定义与同步桥接器。
+ * SoloSync 26.3 的 NeoForge 原生 TOML 配置定义与同步桥接器（由 SoloSyncConfigSchema 统一驱动）。
  * 直接对接 NeoForge 内置 ConfigurationScreen，改动在加载与重载事件触发时实时生效。
  */
 public final class SoloSyncNeoForgeConfig {
@@ -34,114 +39,58 @@ public final class SoloSyncNeoForgeConfig {
     }
 
     public static final ModConfigSpec SPEC;
-
-    private static final ModConfigSpec.BooleanValue TICK_LOCKSTEP;
-    private static final ModConfigSpec.BooleanValue UNLOCK_ON_SERVER_LAG;
-    private static final ModConfigSpec.DoubleValue LOCKSTEP_RECOVERY_SECONDS;
-    private static final ModConfigSpec.BooleanValue SYNC_ENTITY_POSITIONS_EVERY_TICK;
-    private static final ModConfigSpec.BooleanValue ZERO_TICK_ENTITY_SYNC;
-    private static final ModConfigSpec.BooleanValue VEHICLE_ZERO_EXTRA_LERP;
-    private static final ModConfigSpec.BooleanValue FIX_ENTITY_SPAWN_PHASE;
-    private static final ModConfigSpec.BooleanValue SMOOTH_FALLING_BLOCK_LANDING;
-    private static final ModConfigSpec.LongValue FALLING_BLOCK_MAX_HOLD_MS;
-    private static final ModConfigSpec.BooleanValue RECOMPUTE_PARTIAL_TICK_AFTER_CLIENT_TICK;
-
-    private static final ModConfigSpec.BooleanValue SMOOTH_MOB_BODY_ROTATION;
-    private static final ModConfigSpec.DoubleValue MOB_BODY_EASE_FACTOR;
-    private static final ModConfigSpec.BooleanValue MOB_YAW_FOLLOWS_BODY;
-    private static final ModConfigSpec.DoubleValue MOB_YAW_FOLLOW_BODY_FACTOR;
-    private static final ModConfigSpec.BooleanValue SMOOTH_MOB_HEAD_ROTATION;
-    private static final ModConfigSpec.DoubleValue MOB_HEAD_SLOW_ZONE_DEGREES;
-    private static final ModConfigSpec.BooleanValue GHAST_CHARGE_SWELL_ANIMATION;
-    private static final ModConfigSpec.EnumValue<GhastSwellStyle> GHAST_SWELL_STYLE;
-    private static final ModConfigSpec.BooleanValue GHAST_FIREBALL_MOUTH_SPAWN;
-    private static final ModConfigSpec.BooleanValue FIX_WITHER_FAR_TARGET_YAW_JITTER;
-    private static final ModConfigSpec.BooleanValue FIX_WITHER_MODEL_AND_HEADS;
-
-    private static final ModConfigSpec.BooleanValue FIX_KNOCKBACK_SYNC_DELAY;
-    private static final ModConfigSpec.BooleanValue FIX_263_STEP_INTERPOLATION_STUTTER;
-    private static final ModConfigSpec.BooleanValue SMOOTH_INVENTORY_ENTITY_PREVIEW;
-    private static final ModConfigSpec.BooleanValue FIX_RAPID_INPUT_POSE_DOUBLE_BOUNCE;
-    private static final ModConfigSpec.LongValue LOCAL_INPUT_GUARD_WINDOW_MS;
-    private static final ModConfigSpec.BooleanValue SMOOTH_HOGLIN_AND_SHULKER_ANIMATIONS;
-
-    private static final ModConfigSpec.BooleanValue RENDER_SERVER_HITBOXES;
+    private static final List<Consumer<SoloSyncConfig>> READERS = new ArrayList<>();
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
 
-        builder.translation("solosync.configuration.sync").push("sync");
-        TICK_LOCKSTEP = builder.translation("solosync.configuration.tickLockstep")
-                .define("tickLockstep", true);
-        UNLOCK_ON_SERVER_LAG = builder.translation("solosync.configuration.unlockOnServerLag")
-                .define("unlockOnServerLag", true);
-        LOCKSTEP_RECOVERY_SECONDS = builder.translation("solosync.configuration.lockstepRecoverySeconds")
-                .defineInRange("lockstepRecoverySeconds", SoloSyncConstants.DEFAULT_LOCKSTEP_RECOVERY_SECONDS, 0.5, 30.0);
-        SYNC_ENTITY_POSITIONS_EVERY_TICK = builder.translation("solosync.configuration.syncEntityPositionsEveryTick")
-                .define("syncEntityPositionsEveryTick", true);
-        ZERO_TICK_ENTITY_SYNC = builder.translation("solosync.configuration.zeroTickEntitySync")
-                .define("zeroTickEntitySync", true);
-        VEHICLE_ZERO_EXTRA_LERP = builder.translation("solosync.configuration.vehicleZeroExtraLerp")
-                .define("vehicleZeroExtraLerp", true);
-        FIX_ENTITY_SPAWN_PHASE = builder.translation("solosync.configuration.fixEntitySpawnPhase")
-                .define("fixEntitySpawnPhase", true);
-        SMOOTH_FALLING_BLOCK_LANDING = builder.translation("solosync.configuration.smoothFallingBlockLanding")
-                .define("smoothFallingBlockLanding", true);
-        FALLING_BLOCK_MAX_HOLD_MS = builder.translation("solosync.configuration.fallingBlockMaxHoldMs")
-                .defineInRange("fallingBlockMaxHoldMs", SoloSyncConstants.DEFAULT_FALLING_BLOCK_MAX_HOLD_MS, 50L, 2000L);
-        RECOMPUTE_PARTIAL_TICK_AFTER_CLIENT_TICK = builder.translation("solosync.configuration.recomputePartialTickAfterClientTick")
-                .define("recomputePartialTickAfterClientTick", true);
-        builder.pop();
-
-        builder.translation("solosync.configuration.mobAnimation").push("mobAnimation");
-        SMOOTH_MOB_BODY_ROTATION = builder.translation("solosync.configuration.smoothMobBodyRotation")
-                .define("smoothMobBodyRotation", true);
-        MOB_BODY_EASE_FACTOR = builder.translation("solosync.configuration.mobBodyEaseFactor")
-                .defineInRange("mobBodyEaseFactor", 0.25, 0.05, 1.0);
-        MOB_YAW_FOLLOWS_BODY = builder.translation("solosync.configuration.mobYawFollowsBody")
-                .define("mobYawFollowsBody", false);
-        MOB_YAW_FOLLOW_BODY_FACTOR = builder.translation("solosync.configuration.mobYawFollowBodyFactor")
-                .defineInRange("mobYawFollowBodyFactor", 0.12, 0.02, 0.5);
-        SMOOTH_MOB_HEAD_ROTATION = builder.translation("solosync.configuration.smoothMobHeadRotation")
-                .define("smoothMobHeadRotation", true);
-        MOB_HEAD_SLOW_ZONE_DEGREES = builder.translation("solosync.configuration.mobHeadSlowZoneDegrees")
-                .defineInRange("mobHeadSlowZoneDegrees", 20.0, 5.0, 90.0);
-        GHAST_CHARGE_SWELL_ANIMATION = builder.translation("solosync.configuration.ghastChargeSwellAnimation")
-                .define("ghastChargeSwellAnimation", true);
-        GHAST_SWELL_STYLE = builder.translation("solosync.configuration.ghastSwellStyle")
-                .defineEnum("ghastSwellStyle", GhastSwellStyle.CLASSIC_ENHANCED);
-        GHAST_FIREBALL_MOUTH_SPAWN = builder.translation("solosync.configuration.ghastFireballMouthSpawn")
-                .define("ghastFireballMouthSpawn", true);
-        FIX_WITHER_FAR_TARGET_YAW_JITTER = builder.translation("solosync.configuration.fixWitherFarTargetYawJitter")
-                .define("fixWitherFarTargetYawJitter", true);
-        FIX_WITHER_MODEL_AND_HEADS = builder.translation("solosync.configuration.fixWitherModelAndHeads")
-                .define("fixWitherModelAndHeads", true);
-        builder.pop();
-
-        builder.translation("solosync.configuration.vanillaFixes").push("vanillaFixes");
-        FIX_KNOCKBACK_SYNC_DELAY = builder.translation("solosync.configuration.fixKnockbackSyncDelay")
-                .define("fixKnockbackSyncDelay", true);
-        FIX_263_STEP_INTERPOLATION_STUTTER = builder.translation("solosync.configuration.fix263StepInterpolationStutter")
-                .define("fix263StepInterpolationStutter", true);
-        SMOOTH_INVENTORY_ENTITY_PREVIEW = builder.translation("solosync.configuration.smoothInventoryEntityPreview")
-                .define("smoothInventoryEntityPreview", true);
-        FIX_RAPID_INPUT_POSE_DOUBLE_BOUNCE = builder.translation("solosync.configuration.fixRapidInputPoseDoubleBounce")
-                .define("fixRapidInputPoseDoubleBounce", true);
-        LOCAL_INPUT_GUARD_WINDOW_MS = builder.translation("solosync.configuration.localInputGuardWindowMs")
-                .defineInRange("localInputGuardWindowMs",
-                        SoloSyncConstants.DEFAULT_LOCAL_INPUT_GUARD_WINDOW_MS,
-                        SoloSyncConstants.MIN_LOCAL_INPUT_GUARD_WINDOW_MS,
-                        SoloSyncConstants.MAX_LOCAL_INPUT_GUARD_WINDOW_MS);
-        SMOOTH_HOGLIN_AND_SHULKER_ANIMATIONS = builder.translation("solosync.configuration.smoothHoglinAndShulkerAnimations")
-                .define("smoothHoglinAndShulkerAnimations", true);
-        builder.pop();
-
-        builder.translation("solosync.configuration.debug").push("debug");
-        RENDER_SERVER_HITBOXES = builder.translation("solosync.configuration.renderServerHitboxes")
-                .define("renderServerHitboxes", false);
-        builder.pop();
+        for (SoloSyncConfigSchema.Category cat : SoloSyncConfigSchema.Category.values()) {
+            List<SoloSyncConfigSchema.OptionSpec<?>> specs = SoloSyncConfigSchema.optionsFor(SoloSyncConfigSchema.MC_26_3, cat);
+            if (specs.isEmpty()) {
+                continue;
+            }
+            builder.translation("solosync.configuration." + cat.key).push(cat.key);
+            for (SoloSyncConfigSchema.OptionSpec<?> spec : specs) {
+                registerSpec(builder, spec);
+            }
+            builder.pop();
+        }
 
         SPEC = builder.build();
+    }
+
+    private static void registerSpec(ModConfigSpec.Builder builder, SoloSyncConfigSchema.OptionSpec<?> spec) {
+        String langKey = "solosync.configuration." + spec.key;
+        if (spec instanceof SoloSyncConfigSchema.BoolOption opt) {
+            ModConfigSpec.BooleanValue val = builder.translation(langKey).define(opt.key, (boolean) opt.defaultValue);
+            READERS.add(cfg -> opt.set(cfg, val.get()));
+        } else if (spec instanceof SoloSyncConfigSchema.DoubleOption opt) {
+            ModConfigSpec.DoubleValue val = builder.translation(langKey)
+                    .defineInRange(opt.key, (double) opt.defaultValue, opt.min, opt.max);
+            READERS.add(cfg -> opt.set(cfg, val.get()));
+        } else if (spec instanceof SoloSyncConfigSchema.FloatOption opt) {
+            ModConfigSpec.DoubleValue val = builder.translation(langKey).defineInRange(
+                    opt.key,
+                    SoloSyncConfigSchema.floatToExactDecimalDouble(opt.defaultValue),
+                    SoloSyncConfigSchema.floatToExactDecimalDouble(opt.min),
+                    SoloSyncConfigSchema.floatToExactDecimalDouble(opt.max)
+            );
+            READERS.add(cfg -> opt.set(cfg, val.get().floatValue()));
+        } else if (spec instanceof SoloSyncConfigSchema.LongOption opt) {
+            ModConfigSpec.LongValue val = builder.translation(langKey)
+                    .defineInRange(opt.key, (long) opt.defaultValue, opt.min, opt.max);
+            READERS.add(cfg -> opt.set(cfg, val.get()));
+        } else if (spec instanceof SoloSyncConfigSchema.ChoiceOption opt) {
+            if ("ghastSwellStyle".equals(opt.key)) {
+                ModConfigSpec.EnumValue<GhastSwellStyle> val = builder.translation(langKey)
+                        .defineEnum(opt.key, GhastSwellStyle.CLASSIC_ENHANCED);
+                READERS.add(cfg -> opt.set(cfg, val.get().getConfigValue()));
+            } else {
+                ModConfigSpec.ConfigValue<String> val = builder.translation(langKey)
+                        .defineInList(opt.key, opt.defaultValue, opt.choices);
+                READERS.add(cfg -> opt.set(cfg, val.get()));
+            }
+        }
     }
 
     private SoloSyncNeoForgeConfig() {
@@ -152,37 +101,9 @@ public final class SoloSyncNeoForgeConfig {
      */
     public static void syncToCore() {
         SoloSyncConfig cfg = new SoloSyncConfig();
-        cfg.tickLockstep = TICK_LOCKSTEP.get();
-        cfg.unlockOnServerLag = UNLOCK_ON_SERVER_LAG.get();
-        cfg.lockstepRecoverySeconds = LOCKSTEP_RECOVERY_SECONDS.get();
-        cfg.syncEntityPositionsEveryTick = SYNC_ENTITY_POSITIONS_EVERY_TICK.get();
-        cfg.zeroTickEntitySync = ZERO_TICK_ENTITY_SYNC.get();
-        cfg.vehicleZeroExtraLerp = VEHICLE_ZERO_EXTRA_LERP.get();
-        cfg.fixEntitySpawnPhase = FIX_ENTITY_SPAWN_PHASE.get();
-        cfg.smoothFallingBlockLanding = SMOOTH_FALLING_BLOCK_LANDING.get();
-        cfg.fallingBlockMaxHoldMs = FALLING_BLOCK_MAX_HOLD_MS.get();
-        cfg.recomputePartialTickAfterClientTick = RECOMPUTE_PARTIAL_TICK_AFTER_CLIENT_TICK.get();
-
-        cfg.smoothMobBodyRotation = SMOOTH_MOB_BODY_ROTATION.get();
-        cfg.mobBodyEaseFactor = MOB_BODY_EASE_FACTOR.get().floatValue();
-        cfg.mobYawFollowsBody = MOB_YAW_FOLLOWS_BODY.get();
-        cfg.mobYawFollowBodyFactor = MOB_YAW_FOLLOW_BODY_FACTOR.get().floatValue();
-        cfg.smoothMobHeadRotation = SMOOTH_MOB_HEAD_ROTATION.get();
-        cfg.mobHeadSlowZoneDegrees = MOB_HEAD_SLOW_ZONE_DEGREES.get().floatValue();
-        cfg.ghastChargeSwellAnimation = GHAST_CHARGE_SWELL_ANIMATION.get();
-        cfg.ghastSwellStyle = GHAST_SWELL_STYLE.get().getConfigValue();
-        cfg.ghastFireballMouthSpawn = GHAST_FIREBALL_MOUTH_SPAWN.get();
-        cfg.fixWitherFarTargetYawJitter = FIX_WITHER_FAR_TARGET_YAW_JITTER.get();
-        cfg.fixWitherModelAndHeads = FIX_WITHER_MODEL_AND_HEADS.get();
-
-        cfg.fixKnockbackSyncDelay = FIX_KNOCKBACK_SYNC_DELAY.get();
-        cfg.fix263StepInterpolationStutter = FIX_263_STEP_INTERPOLATION_STUTTER.get();
-        cfg.smoothInventoryEntityPreview = SMOOTH_INVENTORY_ENTITY_PREVIEW.get();
-        cfg.fixRapidInputPoseDoubleBounce = FIX_RAPID_INPUT_POSE_DOUBLE_BOUNCE.get();
-        cfg.localInputGuardWindowMs = LOCAL_INPUT_GUARD_WINDOW_MS.get();
-        cfg.smoothHoglinAndShulkerAnimations = SMOOTH_HOGLIN_AND_SHULKER_ANIMATIONS.get();
-
-        cfg.renderServerHitboxes = RENDER_SERVER_HITBOXES.get();
+        for (Consumer<SoloSyncConfig> reader : READERS) {
+            reader.accept(cfg);
+        }
         SoloSyncConfig.applyRuntimeValues(cfg);
     }
 }

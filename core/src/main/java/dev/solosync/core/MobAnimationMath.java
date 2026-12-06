@@ -284,6 +284,39 @@ public final class MobAnimationMath {
     }
 
     /**
+     * 触发三角函数查表防溢出保护的参数绝对值阈值（MC-199467 与 MC-245895）。
+     * 65536 * 10430.378 约 6.83e8，远低于 32 位 int 上限 2.14e9，常规小角度路径可直接走原版快路径。
+     */
+    public static final float TRIG_OVERFLOW_GUARD_THRESHOLD = 65536.0F;
+
+    /** 原版 65536 项正弦查表每弧度缩放系数（65536 / (2 * PI)） */
+    private static final double SIN_TABLE_SCALE = 65536.0D / (Math.PI * 2.0D);
+
+    /** 超大参数在乘以缩放系数前先对 2 * PI 取余的安全门槛，确保 64 位 long 永不溢出 */
+    private static final float TRIG_MODULO_REDUCE_THRESHOLD = 1.0E12F;
+
+    /**
+     * 计算 65536 项正弦表在超大有限浮点数下的防溢出索引（范围 0～65535）。
+     * 解决原版 1.12.2～1.21.1 中 {@code (int)(value * 10430.378F) & 65535} 超过 Integer.MAX_VALUE 后饱和卡死的问题。
+     */
+    public static int safeSinTableIndex(float value) {
+        double reduced = Math.abs(value) > TRIG_MODULO_REDUCE_THRESHOLD
+                ? ((double) value % (Math.PI * 2.0D))
+                : (double) value;
+        return (int) ((long) (reduced * SIN_TABLE_SCALE) & 65535L);
+    }
+
+    /**
+     * 计算 65536 项余弦表在超大有限浮点数下的防溢出索引（范围 0～65535）。
+     */
+    public static int safeCosTableIndex(float value) {
+        double reduced = Math.abs(value) > TRIG_MODULO_REDUCE_THRESHOLD
+                ? ((double) value % (Math.PI * 2.0D))
+                : (double) value;
+        return (int) (((long) (reduced * SIN_TABLE_SCALE) + 16384L) & 65535L);
+    }
+
+    /**
      * 将角度限制在指定对称闭区间 [-limitDegrees, +limitDegrees] 内。
      */
     public static float clampRelativeAngle(float angle, float referenceAngle, float limitDegrees) {

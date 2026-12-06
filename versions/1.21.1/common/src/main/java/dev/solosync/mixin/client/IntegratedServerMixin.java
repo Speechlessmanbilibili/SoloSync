@@ -1,10 +1,13 @@
 package dev.solosync.mixin.client;
 
+import dev.solosync.access.MinecraftServerClockAccessor;
+import dev.solosync.client.SoloSyncClientRuntime;
 import dev.solosync.core.TickLockstepController;
 import net.minecraft.Util;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.ServerTickRateManager;
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -15,8 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.util.function.BooleanSupplier;
 
 /**
- * 单人内置服务端交替锁步接入 Mixin。
- * 监控内置服务端生命周期、暂停状态与动态刻速管理器（适配 /tick rate 与 /tick freeze）。
+ * 1.21.1 单人内置服务端交替锁步接入 Mixin。
  */
 @Mixin(IntegratedServer.class)
 public abstract class IntegratedServerMixin {
@@ -41,7 +43,15 @@ public abstract class IntegratedServerMixin {
         TickLockstepController.getInstance().endSingleplayerSession();
     }
 
-    @Inject(method = "tickServer", at = @At("HEAD"))
+    @Inject(
+            method = "tickServer",
+            at = @At(
+                    value = "FIELD",
+                    target = "Lnet/minecraft/client/server/IntegratedServer;paused:Z",
+                    opcode = Opcodes.PUTFIELD,
+                    shift = At.Shift.AFTER
+            )
+    )
     private void solosync$syncPauseState(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
         long now = Util.getNanos();
         IntegratedServer self = (IntegratedServer) (Object) this;
@@ -63,7 +73,10 @@ public abstract class IntegratedServerMixin {
         ServerTickRateManager rateManager = server.tickRateManager();
         long targetTickNanos = rateManager.nanosecondsPerTick();
         boolean bypassed = (rateManager.isFrozen() && !rateManager.isSteppingForward()) || rateManager.isSprinting();
-        TickLockstepController.getInstance().beforeServerTick(Util.getNanos(), targetTickNanos, bypassed, true);
+        long waitedNanos = TickLockstepController.getInstance().beforeServerTick(Util.getNanos(), targetTickNanos, bypassed, true);
+        if (waitedNanos > 0L && server instanceof MinecraftServerClockAccessor clockAccessor) {
+            clockAccessor.solosync$compensateTickDeadlineNanos(waitedNanos);
+        }
     }
 
     @Inject(
@@ -76,6 +89,7 @@ public abstract class IntegratedServerMixin {
     )
     private void solosync$afterSuperTickServer(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
         MinecraftServer server = (MinecraftServer) (Object) this;
+        SoloSyncClientRuntime.fenceLocalNettyChannels(server);
         ServerTickRateManager rateManager = server.tickRateManager();
         long targetTickNanos = rateManager.nanosecondsPerTick();
         boolean bypassed = (rateManager.isFrozen() && !rateManager.isSteppingForward()) || rateManager.isSprinting();

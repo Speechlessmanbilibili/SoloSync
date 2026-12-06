@@ -2,10 +2,18 @@
   "required": true,
   "minVersion": "0.8",
   "package": "dev.solosync.mixin",
+  "plugin": "dev.solosync.mixin.SoloSyncMixinPlugin",
   "compatibilityLevel": "JAVA_8",
   "refmap": "${mod_id}.refmap.json",
   "mixins": [
     "ServerEntityMixin",
+    "ChunkMapTickMixin",
+    "ServerChunkCacheMixin",
+    "ServerLevelMixin",
+    "MinecraftServerClockMixin",
+    "ConnectionChannelMixin",
+    "ServerConnectionListMixin",
+    "MthSinCosMixin",
     "LivingEntityMixin",
     "LookControlMixin",
     "BodyRotationControlMixin",
@@ -19,6 +27,7 @@
     "SquidMixin"
   ],
   "client": [
+    "client.BlockableEventLoopMixin",
     "client.IntegratedServerMixin",
     "client.TimerMixin",
     "client.MinecraftClientMixin",

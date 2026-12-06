@@ -2,18 +2,30 @@ package dev.solosync.mixin.client;
 
 import dev.solosync.access.DeltaTrackerTimerAccessor;
 import dev.solosync.core.PartialTickCalculator;
+import dev.solosync.core.SoloSyncConfig;
 import it.unimi.dsi.fastutil.floats.FloatUnaryOperator;
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.util.Util;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * 26.3 客户端局部刻计时器重算扩展 Mixin。
- * 采用时间守恒整数毫秒步进重算逻辑刻后局部刻，防止浮点截断造成的时钟漂移。
+ * 26.3 客户端局部刻计时器纳秒级锁相与重算扩展 Mixin。
+ * 在高刷屏上以纳秒精度推进局部刻，并在锁步消费新刻时连续对齐服务端相位锚点，消除速度锯齿与整毫秒截断抖动。
  */
 @Mixin(DeltaTracker.Timer.class)
 public abstract class DeltaTrackerTimerMixin implements DeltaTrackerTimerAccessor {
+
+    /** 单帧纳秒差值安全上限（1 秒），超过此值说明发生长阻塞或系统休眠，回落原版推进逻辑 */
+    private static final long MAX_SAFE_FRAME_NANOS = 1_000_000_000L;
+
+    @Shadow
+    private float deltaTicks;
 
     @Shadow
     private float deltaTickResidual;
@@ -35,16 +47,63 @@ public abstract class DeltaTrackerTimerMixin implements DeltaTrackerTimerAccesso
     @Shadow
     private boolean frozen;
 
+    @Unique
+    private long solosync$lastNanos = 0L;
+
+    @Unique
+    private boolean solosync$hasLastNanos = false;
+
+    @Inject(method = "advanceGameTime", at = @At("HEAD"), cancellable = true)
+    private void solosync$advanceGameTimeNanos(long currentMs, CallbackInfoReturnable<Integer> cir) {
+        if (!SoloSyncConfig.get().nanosecondPhaseLockedTimer) {
+            this.solosync$hasLastNanos = false;
+            return;
+        }
+        long nowNanos = Util.getNanos();
+        if (this.solosync$hasLastNanos) {
+            long elapsedNanos = nowNanos - this.solosync$lastNanos;
+            if (elapsedNanos >= 0L && elapsedNanos <= MAX_SAFE_FRAME_NANOS) {
+                float effectiveMspt = this.targetMsptProvider.apply(this.msPerTick);
+                if (effectiveMspt > 0.0f && Float.isFinite(effectiveMspt)) {
+                    this.deltaTicks = (float) ((double) elapsedNanos / ((double) effectiveMspt * 1_000_000.0));
+                    this.lastMs = currentMs;
+                    this.solosync$lastNanos = nowNanos;
+                    this.deltaTickResidual += this.deltaTicks;
+                    int ticks = (int) this.deltaTickResidual;
+                    this.deltaTickResidual -= ticks;
+                    cir.setReturnValue(ticks);
+                    return;
+                }
+            }
+        }
+        this.solosync$lastNanos = nowNanos;
+        this.solosync$hasLastNanos = true;
+    }
+
     @Override
-    public void solosync$recomputeAfterClientTicks(long nowMillis) {
+    public void solosync$recomputeAfterClientTicks(long nowNanos, long nowMillis) {
         if (this.paused || this.frozen) {
+            return;
+        }
+        float effectiveMspt = this.targetMsptProvider.apply(this.msPerTick);
+        if (SoloSyncConfig.get().nanosecondPhaseLockedTimer && this.solosync$hasLastNanos) {
+            long elapsedNanos = nowNanos - this.solosync$lastNanos;
+            if (elapsedNanos <= 0L) {
+                return;
+            }
+            PartialTickCalculator.NanoTimeConservingUpdate update =
+                    PartialTickCalculator.computeTimeConservingUpdateNanos(this.deltaTickResidual, elapsedNanos, effectiveMspt);
+            if (update.consumedNanos > 0L) {
+                this.deltaTickResidual = update.updatedPartial;
+                this.solosync$lastNanos += update.consumedNanos;
+                this.lastMs = nowMillis;
+            }
             return;
         }
         long elapsedMs = nowMillis - this.lastMs;
         if (elapsedMs <= 0L) {
             return;
         }
-        float effectiveMspt = this.targetMsptProvider.apply(this.msPerTick);
         PartialTickCalculator.TimeConservingUpdate update =
                 PartialTickCalculator.computeTimeConservingUpdate(this.deltaTickResidual, elapsedMs, effectiveMspt);
         if (update.consumedMs > 0L) {
@@ -54,20 +113,24 @@ public abstract class DeltaTrackerTimerMixin implements DeltaTrackerTimerAccesso
     }
 
     @Override
-    public void solosync$resetPhaseToZero(long nowMillis) {
+    public void solosync$alignPhase(float targetPartialTick, long nowNanos, long nowMillis) {
         if (this.paused || this.frozen) {
             return;
         }
-        this.deltaTickResidual = 0.0f;
+        this.deltaTickResidual = PartialTickCalculator.clampPartialTick(targetPartialTick);
+        this.solosync$lastNanos = nowNanos;
+        this.solosync$hasLastNanos = true;
         this.lastMs = nowMillis;
     }
 
     @Override
-    public void solosync$holdPhaseAtEnd(long nowMillis) {
+    public void solosync$holdPhaseAtEnd(float targetPartialTick, long nowNanos, long nowMillis) {
         if (this.paused || this.frozen) {
             return;
         }
-        this.deltaTickResidual = PartialTickCalculator.MAX_PARTIAL_TICK;
+        this.deltaTickResidual = PartialTickCalculator.clampPartialTick(targetPartialTick);
+        this.solosync$lastNanos = nowNanos;
+        this.solosync$hasLastNanos = true;
         this.lastMs = nowMillis;
     }
 }

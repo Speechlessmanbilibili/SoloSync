@@ -4,6 +4,7 @@ import dev.solosync.core.SoloSyncConfig;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerEntity;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.animal.Squid;
 import net.minecraft.world.entity.projectile.Projectile;
@@ -27,6 +28,15 @@ public abstract class ServerEntityMixin {
 
     /** 静止挂件等极低频实体的原版同步周期阈值（原版画与展示框为 Integer.MAX_VALUE） */
     private static final int STATIC_ENTITY_INTERVAL_THRESHOLD = 1000;
+
+    @Shadow
+    private long xp;
+
+    @Shadow
+    private long yp;
+
+    @Shadow
+    private long zp;
 
     @Shadow
     @Final
@@ -62,10 +72,23 @@ public abstract class ServerEntityMixin {
             )
     )
     private int solosync$adjustUpdateInterval(ServerEntity instance) {
-        if (this.updateInterval <= 0 || this.updateInterval >= STATIC_ENTITY_INTERVAL_THRESHOLD) {
+        SoloSyncConfig cfg = SoloSyncConfig.get();
+        if (this.updateInterval <= 0) {
             return this.updateInterval;
         }
-        SoloSyncConfig cfg = SoloSyncConfig.get();
+        if (this.updateInterval >= STATIC_ENTITY_INTERVAL_THRESHOLD) {
+            // 修复 MC-44654：末地水晶、药水云等超长周期实体被传送或活塞推动时，仅在编码位移达到原版发送阈值（平方和 >= 128）时放行同步 1 次
+            if (cfg.fixStaticEntityTeleportSync && this.tickCount > 0) {
+                long dx = Mth.lfloor(this.entity.getX() * 4096.0D) - this.xp;
+                long dy = Mth.lfloor(this.entity.getY() * 4096.0D) - this.yp;
+                long dz = Mth.lfloor(this.entity.getZ() * 4096.0D) - this.zp;
+                if (Math.abs(dx) >= 12L || Math.abs(dy) >= 12L || Math.abs(dz) >= 12L
+                        || (dx * dx + dy * dy + dz * dz) >= 128L) {
+                    return 1;
+                }
+            }
+            return this.updateInterval;
+        }
         MinecraftServer server = this.level.getServer();
         if (cfg.syncEntityPositionsEveryTick && server.isSingleplayer() && !server.isPublished()) {
             return 1;

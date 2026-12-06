@@ -46,7 +46,17 @@ jobs:
               exit 1
             fi
           done
-          echo "All version modules match release tag ${TAG} (${EXPECTED_VER})."
+          CORE_GRADLE_VER=$(sed -nE "s/^[[:space:]]*version[[:space:]]*=[[:space:]]*['\"]([^'\"]+)['\"].*/\1/p" core/build.gradle | head -n1 | tr -d '\r')
+          if [ "$CORE_GRADLE_VER" != "$EXPECTED_VER" ]; then
+            echo "Version mismatch in core/build.gradle: expected $EXPECTED_VER, got $CORE_GRADLE_VER" >&2
+            exit 1
+          fi
+          CORE_CONST_VER=$(sed -nE 's/.*MOD_VERSION[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' core/src/main/java/dev/solosync/core/SoloSyncConstants.java | head -n1 | tr -d '\r')
+          if [ "$CORE_CONST_VER" != "$EXPECTED_VER" ]; then
+            echo "Version mismatch in SoloSyncConstants.java: expected $EXPECTED_VER, got $CORE_CONST_VER" >&2
+            exit 1
+          fi
+          echo "All version modules, core/build.gradle, and SoloSyncConstants match release tag ${TAG} (${EXPECTED_VER})."
 
       - name: Set up Java 21
         uses: actions/setup-java@v6

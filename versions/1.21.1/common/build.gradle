@@ -18,4 +18,5 @@ dependencies {
     compileOnly "org.spongepowered:mixin:${rootProject.mixin_version}"
     compileOnly "io.github.llamalad7:mixinextras-common:${rootProject.mixinextras_version}"
     compileOnly "org.ow2.asm:asm:9.7"
+    compileOnly "org.ow2.asm:asm-tree:9.7"
 }

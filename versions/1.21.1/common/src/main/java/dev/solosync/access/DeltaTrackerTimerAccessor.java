@@ -1,24 +1,16 @@
 package dev.solosync.access;
 
 /**
- * 注入至 DeltaTracker.Timer 的内部扩展接口，用于在客户端逻辑刻执行完毕后重算局部刻与锁步相位对齐。
+ * 1.21.1 DeltaTracker.Timer 纳秒级锁相与刻后局部刻重算扩展接口。
  */
 public interface DeltaTrackerTimerAccessor {
 
-    /**
-     * 基于最新毫秒时间戳重算当前帧的局部刻并同步推进时间基准，确保长期不漂移。
-     *
-     * @param nowMillis 当前最新毫秒时间（来自 Util.getMillis()）
-     */
-    void solosync$recomputeAfterClientTicks(long nowMillis);
+    /** 在客户端逻辑刻结束后按纳秒或毫秒时间守恒重算当帧局部刻 */
+    void solosync$recomputeAfterClientTicks(long nowNanos, long nowMillis);
 
-    /**
-     * 锁步消费新服务端刻时，将局部刻残差归零并把时间基准对齐至当前毫秒时刻。
-     */
-    void solosync$resetPhaseToZero(long nowMillis);
+    /** 锁步消费服务端新刻时将局部刻对齐至连续锁相目标值并同步基准 */
+    void solosync$alignPhase(float targetPartialTick, long nowNanos, long nowMillis);
 
-    /**
-     * 锁步跳过早到的冗余客户端刻时，将局部刻残差钳制在刻尾（0.9999）防止画面倒退跳变。
-     */
-    void solosync$holdPhaseAtEnd(long nowMillis);
+    /** 锁步跳过早到的冗余客户端刻时将局部刻保持在目标刻尾并同步基准 */
+    void solosync$holdPhaseAtEnd(float targetPartialTick, long nowNanos, long nowMillis);
 }

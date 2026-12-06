@@ -2,10 +2,14 @@ package dev.solosync.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.solosync.SoloSyncCommon;
+import dev.solosync.access.BlockableEventLoopAccessor;
+import dev.solosync.access.ConnectionChannelAccessor;
 import dev.solosync.core.FallingBlockHoldTracker;
 import dev.solosync.core.LocalInputGuard;
 import dev.solosync.core.SoloSyncConfig;
 import dev.solosync.core.TickLockstepController;
+import io.netty.channel.Channel;
+import io.netty.channel.EventLoop;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -19,6 +23,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.Connection;
 import net.minecraft.network.syncher.EntityDataSerializer;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerConnectionListener;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Pose;
@@ -29,6 +35,8 @@ import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * SoloSync 1.20.1 客户端运行时协调器。
@@ -41,6 +49,9 @@ public final class SoloSyncClientRuntime {
 
     /** 原版 Entity 共享标志位在 SynchedEntityData 中的固定索引编号 */
     private static final int SHARED_FLAGS_DATA_ID = 0;
+
+    /** 纯单人本地 Netty 事件循环空栅栏的安全超时上限（微秒） */
+    private static final long NETTY_FENCE_TIMEOUT_MICROS = 1500L;
 
     private static final FallingBlockHoldTracker<BlockState> FALLING_BLOCK_TRACKER = new FallingBlockHoldTracker<>();
 
@@ -87,8 +98,8 @@ public final class SoloSyncClientRuntime {
     }
 
     /**
-     * 在单人客户端刻开始前主动排空本地内存回环连接中的数据包队列。
-     * 确保内置服务端刚发出的实体位移、受伤泛红、音效、击退与挥手包在当刻立即生效，不落后一拍。
+     * 在单人客户端刻开始前主动排空客户端主线程已投递的入站网络包任务队列（runAllTasks），
+     * 不再重复调用 connection.tick()，彻底根除 40Hz 双倍连接滴答污染并确保当刻收包实时生效。
      */
     public static void flushLocalLoopbackPackets() {
         if (!isLocalSingleplayer()) {
@@ -104,8 +115,64 @@ public final class SoloSyncClientRuntime {
             return;
         }
         Connection connection = listener.getConnection();
-        if (connection != null && connection.isMemoryConnection() && connection.isConnected()) {
-            connection.tick();
+        if (connection != null && connection.isMemoryConnection() && connection.isConnected()
+                && mc instanceof BlockableEventLoopAccessor loopAccessor) {
+            loopAccessor.solosync$runAllTasks();
+        }
+    }
+
+    /**
+     * 在内置服务端完成当前刻后、唤醒客户端前，对本地内存 Netty 双向通道执行轻量事件循环栅栏。
+     */
+    public static void fenceLocalNettyChannels(MinecraftServer server) {
+        if (server == null || !server.isSingleplayer() || server.isPublished()) {
+            return;
+        }
+        SoloSyncConfig cfg = SoloSyncConfig.get();
+        if (!cfg.tickLockstep && !cfg.zeroTickEntitySync) {
+            return;
+        }
+        ServerConnectionListener serverConn = server.getConnection();
+        if (serverConn != null) {
+            List<Connection> connections = serverConn.getConnections();
+            List<Connection> snapshot;
+            synchronized (connections) {
+                snapshot = new ArrayList<>(connections);
+            }
+            for (Connection conn : snapshot) {
+                if (conn != null && conn.isMemoryConnection() && conn.isConnected()) {
+                    fenceConnection(conn);
+                }
+            }
+        }
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc != null ? mc.player : null;
+        ClientPacketListener listener = player != null ? player.connection : null;
+        Connection clientConn = listener != null ? listener.getConnection() : null;
+        if (clientConn != null && clientConn.isMemoryConnection() && clientConn.isConnected()) {
+            fenceConnection(clientConn);
+        }
+    }
+
+    private static void fenceConnection(Connection connection) {
+        if (!(connection instanceof ConnectionChannelAccessor accessor)) {
+            return;
+        }
+        Channel channel = accessor.solosync$getChannel();
+        if (channel == null || !channel.isOpen()) {
+            return;
+        }
+        EventLoop loop = channel.eventLoop();
+        if (loop == null || loop.inEventLoop() || loop.isShuttingDown()) {
+            return;
+        }
+        CountDownLatch latch = new CountDownLatch(1);
+        try {
+            loop.execute(latch::countDown);
+            latch.await(NETTY_FENCE_TIMEOUT_MICROS, TimeUnit.MICROSECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException ignored) {
         }
     }
 

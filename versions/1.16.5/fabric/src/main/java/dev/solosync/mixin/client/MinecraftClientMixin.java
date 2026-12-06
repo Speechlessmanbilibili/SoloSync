@@ -8,6 +8,7 @@ import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Timer;
 import net.minecraft.client.gui.screens.Screen;
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -18,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * 1.16.5 客户端主循环调度 Mixin。
+ * 1.16.5 Fabric 客户端主循环调度与暂停局部刻跳变修复（MC-142160 与 MC-266656）Mixin。
  */
 @Mixin(Minecraft.class)
 public abstract class MinecraftClientMixin {
@@ -29,6 +30,9 @@ public abstract class MinecraftClientMixin {
 
     @Shadow
     private volatile boolean pause;
+
+    @Shadow
+    private float pausePartialTick;
 
     @Unique
     private boolean solosync$ranClientTickThisFrame = false;
@@ -51,10 +55,12 @@ public abstract class MinecraftClientMixin {
         );
         if (timerInstance instanceof TimerAccessor) {
             TimerAccessor accessor = (TimerAccessor) timerInstance;
+            long syncNanos = Util.getNanos();
+            long syncMillis = Util.getMillis();
             if (schedule.phaseAction == TickLockstepController.TimerPhaseAction.RESET_TO_ZERO) {
-                accessor.solosync$resetPhaseToZero(Util.getMillis());
+                accessor.solosync$alignPhase(schedule.targetPartialTick, syncNanos, syncMillis);
             } else if (schedule.phaseAction == TickLockstepController.TimerPhaseAction.HOLD_AT_END) {
-                accessor.solosync$holdPhaseAtEnd(Util.getMillis());
+                accessor.solosync$holdPhaseAtEnd(schedule.targetPartialTick, syncNanos, syncMillis);
             }
         }
         return schedule.tickCount;
@@ -93,7 +99,64 @@ public abstract class MinecraftClientMixin {
             return;
         }
         if (this.timer instanceof TimerAccessor) {
-            ((TimerAccessor) this.timer).solosync$recomputeAfterClientTicks(Util.getMillis());
+            ((TimerAccessor) this.timer).solosync$recomputeAfterClientTicks(Util.getNanos(), Util.getMillis());
+        }
+    }
+
+    /**
+     * 修复 MC-142160 与 MC-266656（解除暂停分支）：将 pausePartialTick 恢复回 timer.partialTick。
+     */
+    @Redirect(
+            method = "runTick",
+            at = @At(
+                    value = "FIELD",
+                    target = "Lnet/minecraft/client/Minecraft;pausePartialTick:F",
+                    opcode = Opcodes.PUTFIELD
+            )
+    )
+    private void solosync$fixUnpauseRestorePartialTick(Minecraft instance, float value) {
+        if (SoloSyncConfig.get().fixPausePartialTickJump) {
+            if (this.timer instanceof TimerAccessor) {
+                ((TimerAccessor) this.timer).solosync$alignPhase(this.pausePartialTick, Util.getNanos(), Util.getMillis());
+            } else {
+                this.timer.partialTick = this.pausePartialTick;
+            }
+            return;
+        }
+        this.pausePartialTick = value;
+    }
+
+    /**
+     * 修复 MC-142160 与 MC-266656（进入暂停分支）：保存当前 timer.partialTick 至 pausePartialTick。
+     */
+    @Redirect(
+            method = "runTick",
+            at = @At(
+                    value = "FIELD",
+                    target = "Lnet/minecraft/client/Timer;partialTick:F",
+                    opcode = Opcodes.PUTFIELD
+            )
+    )
+    private void solosync$fixPauseSavePartialTick(Timer timerInstance, float value) {
+        if (SoloSyncConfig.get().fixPausePartialTickJump) {
+            this.pausePartialTick = timerInstance.partialTick;
+            return;
+        }
+        timerInstance.partialTick = value;
+    }
+
+    @Inject(
+            method = "runTick",
+            at = @At(
+                    value = "FIELD",
+                    target = "Lnet/minecraft/client/Minecraft;pause:Z",
+                    opcode = Opcodes.PUTFIELD,
+                    shift = At.Shift.AFTER
+            )
+    )
+    private void solosync$syncClientPauseImmediately(boolean renderLevel, CallbackInfo ci) {
+        if (SoloSyncClientRuntime.isLocalSingleplayer()) {
+            TickLockstepController.getInstance().setPaused(this.pause, Util.getNanos());
         }
     }
 

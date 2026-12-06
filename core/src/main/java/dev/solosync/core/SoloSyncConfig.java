@@ -34,8 +34,14 @@ public final class SoloSyncConfig {
     /** 服务端卡顿恢复后需要持续稳定多少秒才重新进入锁步模式 */
     public double lockstepRecoverySeconds = SoloSyncConstants.DEFAULT_LOCKSTEP_RECOVERY_SECONDS;
 
+    /** 是否启用纳秒级客户端计时器与服务端锁相连续局部刻，消除高刷屏非 20 整倍刷新率下的周期性速度锯齿 */
+    public boolean nanosecondPhaseLockedTimer = true;
+
     /** 单人模式下是否强制每刻推送全部实体位置 */
     public boolean syncEntityPositionsEveryTick = true;
+
+    /** 单人模式下是否将服务端实体位置同步延后至实体逻辑刻完成后再发送，消除固有 1 刻（50 ms）管线滞后 */
+    public boolean deferEntitySyncAfterTick = true;
 
     /** 单人模式下是否启用零刻同步模式，使客户端实体位置与服务端当前刻对齐 */
     public boolean zeroTickEntitySync = true;
@@ -103,8 +109,23 @@ public final class SoloSyncConfig {
     /** 是否热修 26.3 新分段步进插值器导致的实体移动停顿抽搐（MC-311974，26.3 专属） */
     public boolean fix263StepInterpolationStutter = true;
 
+    /** 是否修复 26.3 冻结状态下执行 /tick step 时实体与粒子插值失效并出现单帧回弹（MC-311292 与 MC-311328，26.3 专属） */
+    public boolean fix263TickStepInterpolation = true;
+
     /** 是否修复背包、创造栏与坐骑界面中 3D 实体预览锁定 20 FPS 的顿挫问题（MC-265935，全版本生效） */
     public boolean smoothInventoryEntityPreview = true;
+
+    /** 是否修复 1.12.2 至 1.20.1 单人暂停与恢复瞬间全场景实体、粒子与方块实体跳帧错位（MC-142160 与 MC-266656） */
+    public boolean fixPausePartialTickJump = true;
+
+    /** 是否修复 1.16.5 与 1.20.1 仅含旋转的实体移动包打断位置插值导致停步回弹（MC-255263） */
+    public boolean fixRotationPacketBreaksLerp = true;
+
+    /** 是否修复 1.12.2 至 1.21.1 长期存活实体动画与玩家视角摇晃因三角函数整数溢出彻底卡死（MC-199467 与 MC-245895） */
+    public boolean fixTrigOverflowAnimationFreeze = true;
+
+    /** 是否修复 1.12.2 至 26.1.2 末地水晶、药水云等极低频同步实体传送或被推动后客户端不刷新位置（MC-44654） */
+    public boolean fixStaticEntityTeleportSync = true;
 
     /** 是否修复轻点潜行、疾跑等输入键后因服务端滞后回写导致的视角与 FOV 二次弹跳（MC-248973，全版本生效） */
     public boolean fixRapidInputPoseDoubleBounce = true;
@@ -225,40 +246,7 @@ public final class SoloSyncConfig {
      */
     public SoloSyncConfig copy() {
         SoloSyncConfig clone = new SoloSyncConfig();
-        clone.tickLockstep = this.tickLockstep;
-        clone.unlockOnServerLag = this.unlockOnServerLag;
-        clone.lockstepRecoverySeconds = this.lockstepRecoverySeconds;
-        clone.syncEntityPositionsEveryTick = this.syncEntityPositionsEveryTick;
-        clone.zeroTickEntitySync = this.zeroTickEntitySync;
-        clone.vehicleZeroExtraLerp = this.vehicleZeroExtraLerp;
-        clone.fixEntitySpawnPhase = this.fixEntitySpawnPhase;
-        clone.smoothFallingBlockLanding = this.smoothFallingBlockLanding;
-        clone.fallingBlockMaxHoldMs = this.fallingBlockMaxHoldMs;
-        clone.smoothMobBodyRotation = this.smoothMobBodyRotation;
-        clone.mobBodyEaseFactor = this.mobBodyEaseFactor;
-        clone.mobYawFollowsBody = this.mobYawFollowsBody;
-        clone.mobYawFollowBodyFactor = this.mobYawFollowBodyFactor;
-        clone.smoothMobHeadRotation = this.smoothMobHeadRotation;
-        clone.mobHeadSlowZoneDegrees = this.mobHeadSlowZoneDegrees;
-        clone.recomputePartialTickAfterClientTick = this.recomputePartialTickAfterClientTick;
-        clone.ghastChargeSwellAnimation = this.ghastChargeSwellAnimation;
-        clone.ghastSwellStyle = this.ghastSwellStyle;
-        clone.ghastFireballMouthSpawn = this.ghastFireballMouthSpawn;
-        clone.fixWitherFarTargetYawJitter = this.fixWitherFarTargetYawJitter;
-        clone.fixWitherModelAndHeads = this.fixWitherModelAndHeads;
-        clone.interpolateSlimeSquish = this.interpolateSlimeSquish;
-        clone.renderServerHitboxes = this.renderServerHitboxes;
-        clone.fixKnockbackSyncDelay = this.fixKnockbackSyncDelay;
-        clone.fixRidingCameraLagAndBoatJitter = this.fixRidingCameraLagAndBoatJitter;
-        clone.fix263StepInterpolationStutter = this.fix263StepInterpolationStutter;
-        clone.smoothInventoryEntityPreview = this.smoothInventoryEntityPreview;
-        clone.fixRapidInputPoseDoubleBounce = this.fixRapidInputPoseDoubleBounce;
-        clone.localInputGuardWindowMs = this.localInputGuardWindowMs;
-        clone.fixMovingProjectileClientDeflection = this.fixMovingProjectileClientDeflection;
-        clone.fixScreenRenderPartialTick = this.fixScreenRenderPartialTick;
-        clone.smoothHoglinAndShulkerAnimations = this.smoothHoglinAndShulkerAnimations;
-        clone.fixExperienceOrbJitter = this.fixExperienceOrbJitter;
-        clone.smoothSquidMovement = this.smoothSquidMovement;
+        SoloSyncConfigSchema.copyValues(this, clone);
         return clone;
     }
 
@@ -266,44 +254,7 @@ public final class SoloSyncConfig {
      * 校验并规范所有数值区间与枚举字符串，防止手工改坏配置引发异常。
      */
     public void sanitize() {
-        if (Double.isNaN(lockstepRecoverySeconds) || Double.isInfinite(lockstepRecoverySeconds)) {
-            lockstepRecoverySeconds = SoloSyncConstants.DEFAULT_LOCKSTEP_RECOVERY_SECONDS;
-        }
-        lockstepRecoverySeconds = Math.max(0.5, Math.min(30.0, lockstepRecoverySeconds));
-
-        if (fallingBlockMaxHoldMs < 50L || fallingBlockMaxHoldMs > 2000L) {
-            fallingBlockMaxHoldMs = fallingBlockMaxHoldMs <= 0L
-                    ? SoloSyncConstants.DEFAULT_FALLING_BLOCK_MAX_HOLD_MS
-                    : Math.max(50L, Math.min(2000L, fallingBlockMaxHoldMs));
-        }
-
-        if (localInputGuardWindowMs < SoloSyncConstants.MIN_LOCAL_INPUT_GUARD_WINDOW_MS
-                || localInputGuardWindowMs > SoloSyncConstants.MAX_LOCAL_INPUT_GUARD_WINDOW_MS) {
-            localInputGuardWindowMs = localInputGuardWindowMs <= 0L
-                    ? SoloSyncConstants.DEFAULT_LOCAL_INPUT_GUARD_WINDOW_MS
-                    : Math.max(SoloSyncConstants.MIN_LOCAL_INPUT_GUARD_WINDOW_MS,
-                            Math.min(SoloSyncConstants.MAX_LOCAL_INPUT_GUARD_WINDOW_MS, localInputGuardWindowMs));
-        }
-
-        if (Float.isNaN(mobBodyEaseFactor) || Float.isInfinite(mobBodyEaseFactor)) {
-            mobBodyEaseFactor = 0.25f;
-        }
-        mobBodyEaseFactor = Math.max(0.05f, Math.min(1.0f, mobBodyEaseFactor));
-
-        if (Float.isNaN(mobYawFollowBodyFactor) || Float.isInfinite(mobYawFollowBodyFactor)) {
-            mobYawFollowBodyFactor = 0.12f;
-        }
-        mobYawFollowBodyFactor = Math.max(0.02f, Math.min(0.5f, mobYawFollowBodyFactor));
-
-        if (Float.isNaN(mobHeadSlowZoneDegrees) || Float.isInfinite(mobHeadSlowZoneDegrees)) {
-            mobHeadSlowZoneDegrees = 20.0f;
-        }
-        mobHeadSlowZoneDegrees = Math.max(5.0f, Math.min(90.0f, mobHeadSlowZoneDegrees));
-
-        if (!SoloSyncConstants.GHAST_STYLE_CLASSIC_ENHANCED.equals(ghastSwellStyle)
-                && !SoloSyncConstants.GHAST_STYLE_PULSING.equals(ghastSwellStyle)) {
-            ghastSwellStyle = SoloSyncConstants.GHAST_STYLE_CLASSIC_ENHANCED;
-        }
+        SoloSyncConfigSchema.sanitizeValues(this);
     }
 
     private static void backupBrokenConfig(Path original) {

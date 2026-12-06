@@ -1,9 +1,13 @@
 package dev.solosync.client;
 
+import dev.solosync.access.MinecraftScheduledTasksAccessor;
+import dev.solosync.access.NetworkSystemAccessor;
 import dev.solosync.core.FallingBlockHoldTracker;
 import dev.solosync.core.LocalInputGuard;
 import dev.solosync.core.SoloSyncConfig;
 import dev.solosync.core.TickLockstepController;
+import io.netty.channel.Channel;
+import io.netty.channel.EventLoop;
 import net.minecraft.block.BlockConcretePowder;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.Minecraft;
@@ -20,8 +24,11 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.item.EntityFallingBlock;
 import net.minecraft.init.Blocks;
 import net.minecraft.network.NetworkManager;
+import net.minecraft.network.NetworkSystem;
 import net.minecraft.network.datasync.DataParameter;
 import net.minecraft.network.datasync.EntityDataManager;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.integrated.IntegratedServer;
 import net.minecraft.util.EnumBlockRenderType;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
@@ -29,6 +36,8 @@ import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * SoloSync 1.12.2 客户端运行时协调器。
@@ -41,6 +50,9 @@ public final class SoloSyncClientRuntime {
 
     /** 下落方块着陆采样时自碰撞箱底面向上偏移半格，避免浮点误差误落到下方一格 */
     private static final double FALLING_BLOCK_CENTER_Y_OFFSET = 0.5D;
+
+    /** 纯单人本地 Netty 事件循环空栅栏的安全超时上限（微秒） */
+    private static final long NETTY_FENCE_TIMEOUT_MICROS = 1500L;
 
     private static final FallingBlockHoldTracker<IBlockState> FALLING_BLOCK_TRACKER = new FallingBlockHoldTracker<>();
 
@@ -93,8 +105,8 @@ public final class SoloSyncClientRuntime {
     }
 
     /**
-     * 在单人客户端刻开始前主动排空本地内存回环连接中的数据包队列。
-     * 确保内置服务端刚发出的实体位移、受伤泛红、音效与击退包在当刻立即生效。
+     * 在单人客户端刻开始前主动排空主线程 scheduledTasks 中的入站网络包回调，
+     * 不再重复调用 NetworkManager.processReceivedPackets()，避免 40Hz 双倍网络滴答污染。
      */
     public static void flushLocalLoopbackPackets() {
         if (!isLocalSingleplayer()) {
@@ -110,8 +122,66 @@ public final class SoloSyncClientRuntime {
             return;
         }
         NetworkManager netManager = handler.getNetworkManager();
-        if (netManager != null && netManager.isLocalChannel() && netManager.isChannelOpen()) {
-            netManager.processReceivedPackets();
+        if (netManager != null && netManager.isLocalChannel() && netManager.isChannelOpen()
+                && mc instanceof MinecraftScheduledTasksAccessor) {
+            ((MinecraftScheduledTasksAccessor) mc).solosync$drainScheduledTasks();
+        }
+    }
+
+    /**
+     * 在内置服务端完成当前刻后、唤醒客户端前，对本地内存 Netty 双向通道执行轻量事件循环栅栏。
+     */
+    public static void fenceLocalNettyChannels(MinecraftServer server) {
+        if (!(server instanceof IntegratedServer)) {
+            return;
+        }
+        if (!server.isSinglePlayer() || ((IntegratedServer) server).getPublic()) {
+            return;
+        }
+        SoloSyncConfig cfg = SoloSyncConfig.get();
+        if (!cfg.tickLockstep && !cfg.zeroTickEntitySync) {
+            return;
+        }
+        NetworkSystem netSystem = server.getNetworkSystem();
+        if (netSystem instanceof NetworkSystemAccessor) {
+            List<NetworkManager> managers = ((NetworkSystemAccessor) netSystem).solosync$getNetworkManagers();
+            if (managers != null) {
+                List<NetworkManager> snapshot;
+                synchronized (managers) {
+                    snapshot = new ArrayList<>(managers);
+                }
+                for (NetworkManager manager : snapshot) {
+                    if (manager != null && manager.isLocalChannel() && manager.isChannelOpen()) {
+                        fenceManager(manager);
+                    }
+                }
+            }
+        }
+        Minecraft mc = Minecraft.getMinecraft();
+        EntityPlayerSP player = mc != null ? mc.player : null;
+        NetHandlerPlayClient handler = player != null ? player.connection : null;
+        NetworkManager clientManager = handler != null ? handler.getNetworkManager() : null;
+        if (clientManager != null && clientManager.isLocalChannel() && clientManager.isChannelOpen()) {
+            fenceManager(clientManager);
+        }
+    }
+
+    private static void fenceManager(NetworkManager manager) {
+        Channel channel = manager.channel();
+        if (channel == null || !channel.isOpen()) {
+            return;
+        }
+        EventLoop loop = channel.eventLoop();
+        if (loop == null || loop.inEventLoop() || loop.isShuttingDown()) {
+            return;
+        }
+        final CountDownLatch latch = new CountDownLatch(1);
+        try {
+            loop.execute(latch::countDown);
+            latch.await(NETTY_FENCE_TIMEOUT_MICROS, TimeUnit.MICROSECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException ignored) {
         }
     }
 
