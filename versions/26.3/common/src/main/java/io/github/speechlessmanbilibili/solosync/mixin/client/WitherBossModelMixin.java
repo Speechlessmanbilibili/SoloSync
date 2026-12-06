@@ -1,0 +1,110 @@
+package io.github.speechlessmanbilibili.solosync.mixin.client;
+
+import io.github.speechlessmanbilibili.solosync.core.SoloSyncConfig;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.model.geom.PartPose;
+import net.minecraft.client.model.geom.builders.CubeDeformation;
+import net.minecraft.client.model.geom.builders.CubeListBuilder;
+import net.minecraft.client.model.geom.builders.LayerDefinition;
+import net.minecraft.client.model.geom.builders.MeshDefinition;
+import net.minecraft.client.model.geom.builders.PartDefinition;
+import net.minecraft.client.model.monster.wither.WitherBossModel;
+import net.minecraft.client.renderer.entity.state.WitherRenderState;
+import net.minecraft.util.Mth;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+/**
+ * 26.3 凋灵模型偏心、尾部对齐与副头左右索引修复 Mixin。
+ */
+@Mixin(WitherBossModel.class)
+public abstract class WitherBossModelMixin {
+
+    @Shadow
+    @Final
+    private ModelPart rightHead;
+
+    @Shadow
+    @Final
+    private ModelPart leftHead;
+
+    @Shadow
+    @Final
+    private ModelPart ribcage;
+
+    @Shadow
+    @Final
+    private ModelPart tail;
+
+    @Inject(method = "createBodyLayer", at = @At("HEAD"), cancellable = true)
+    private static void solosync$createCenteredBodyLayer(CubeDeformation deformation, CallbackInfoReturnable<LayerDefinition> cir) {
+        if (!SoloSyncConfig.get().fixWitherModelAndHeads) {
+            return;
+        }
+        MeshDefinition mesh = new MeshDefinition();
+        PartDefinition root = mesh.getRoot();
+        root.addOrReplaceChild(
+                "shoulders",
+                CubeListBuilder.create().texOffs(0, 16).addBox(-10.0F, 3.9F, -0.5F, 20.0F, 3.0F, 3.0F, deformation),
+                PartPose.ZERO
+        );
+        float initRibRot = 0.20420352F;
+        root.addOrReplaceChild(
+                "ribcage",
+                CubeListBuilder.create()
+                        .texOffs(0, 22)
+                        .addBox(0.0F, 0.0F, 0.0F, 3.0F, 10.0F, 3.0F, deformation)
+                        .texOffs(24, 22)
+                        .addBox(-4.0F, 1.5F, 0.5F, 11.0F, 2.0F, 2.0F, deformation)
+                        .texOffs(24, 22)
+                        .addBox(-4.0F, 4.0F, 0.5F, 11.0F, 2.0F, 2.0F, deformation)
+                        .texOffs(24, 22)
+                        .addBox(-4.0F, 6.5F, 0.5F, 11.0F, 2.0F, 2.0F, deformation),
+                PartPose.offsetAndRotation(-1.5F, 6.9F, -0.5F, initRibRot, 0.0F, 0.0F)
+        );
+        root.addOrReplaceChild(
+                "tail",
+                CubeListBuilder.create().texOffs(12, 22).addBox(0.0F, 0.0F, 0.0F, 3.0F, 6.0F, 3.0F, deformation),
+                PartPose.offsetAndRotation(
+                        -1.5F,
+                        6.9F + Mth.cos(initRibRot) * 10.0F,
+                        -0.5F + Mth.sin(initRibRot) * 10.0F,
+                        0.83252203F,
+                        0.0F,
+                        0.0F
+                )
+        );
+        root.addOrReplaceChild(
+                "center_head",
+                CubeListBuilder.create().texOffs(0, 0).addBox(-4.0F, -4.0F, -4.0F, 8.0F, 8.0F, 8.0F, deformation),
+                PartPose.ZERO
+        );
+        CubeListBuilder centeredSideHead = CubeListBuilder.create()
+                .texOffs(32, 0)
+                .addBox(-3.0F, -3.0F, -3.0F, 6.0F, 6.0F, 6.0F, deformation);
+        root.addOrReplaceChild("right_head", centeredSideHead, PartPose.offset(-9.0F, 3.0F, -1.0F));
+        root.addOrReplaceChild("left_head", centeredSideHead, PartPose.offset(9.0F, 3.0F, -1.0F));
+        cir.setReturnValue(LayerDefinition.create(mesh, 64, 64));
+    }
+
+    @Inject(method = "setupAnim(Lnet/minecraft/client/renderer/entity/state/WitherRenderState;)V", at = @At("TAIL"))
+    private void solosync$fixTailAndSideHeadIndices(WitherRenderState state, CallbackInfo ci) {
+        if (!SoloSyncConfig.get().fixWitherModelAndHeads) {
+            return;
+        }
+        this.tail.setPos(
+                -1.5F,
+                6.9F + Mth.cos(this.ribcage.xRot) * 10.0F,
+                -0.5F + Mth.sin(this.ribcage.xRot) * 10.0F
+        );
+        this.leftHead.yRot = Mth.wrapDegrees(state.yHeadRots[0] - state.bodyRot) * ((float) Math.PI / 180.0F);
+        this.leftHead.xRot = state.xHeadRots[0] * ((float) Math.PI / 180.0F);
+        this.rightHead.yRot = Mth.wrapDegrees(state.yHeadRots[1] - state.bodyRot) * ((float) Math.PI / 180.0F);
+        this.rightHead.xRot = state.xHeadRots[1] * ((float) Math.PI / 180.0F);
+    }
+}

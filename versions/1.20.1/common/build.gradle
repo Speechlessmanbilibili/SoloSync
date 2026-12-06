@@ -1,0 +1,21 @@
+plugins {
+    id 'net.neoforged.moddev.legacyforge'
+}
+
+legacyForge {
+    mcpVersion = rootProject.mcp_version
+}
+
+sourceSets {
+    main {
+        java {
+            srcDir file('../../../core/src/main/java')
+        }
+    }
+}
+
+dependencies {
+    compileOnly "org.spongepowered:mixin:${rootProject.mixin_version}"
+    compileOnly "io.github.llamalad7:mixinextras-common:${rootProject.mixinextras_version}"
+    compileOnly "org.ow2.asm:asm:9.7"
+}

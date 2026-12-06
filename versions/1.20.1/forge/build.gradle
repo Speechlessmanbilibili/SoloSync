@@ -1,0 +1,60 @@
+plugins {
+    id 'net.neoforged.moddev.legacyforge'
+}
+
+version = "${rootProject.minecraft_version}-${rootProject.mod_version}-forge"
+
+base {
+    archivesName = "${rootProject.mod_id}"
+}
+
+legacyForge {
+    version = rootProject.forge_version
+}
+
+mixin {
+    add sourceSets.main, "${rootProject.mod_id}.refmap.json"
+    config "${rootProject.mod_id}.mixins.json"
+}
+
+sourceSets {
+    main {
+        java {
+            srcDir file('../../../core/src/main/java')
+            srcDir project(':common').file('src/main/java')
+        }
+        resources {
+            srcDir project(':common').file('src/main/resources')
+        }
+    }
+}
+
+dependencies {
+    annotationProcessor "org.spongepowered:mixin:${rootProject.mixin_version}:processor"
+}
+
+processResources {
+    def props = [
+            mod_id           : rootProject.mod_id,
+            mod_name         : rootProject.mod_name,
+            mod_version      : rootProject.mod_version,
+            mod_author       : rootProject.mod_author,
+            mod_license      : rootProject.mod_license,
+            minecraft_version: rootProject.minecraft_version
+    ]
+    inputs.properties props
+    filesMatching(['META-INF/mods.toml', 'pack.mcmeta', '*.mixins.json']) {
+        expand props
+    }
+}
+
+jar {
+    manifest {
+        attributes([
+                'MixinConfigs': "${rootProject.mod_id}.mixins.json"
+        ])
+    }
+    from(rootProject.file('../../LICENSE')) {
+        rename { "LICENSE_${rootProject.mod_id}" }
+    }
+}

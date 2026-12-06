@@ -1,0 +1,48 @@
+plugins {
+    id 'net.fabricmc.fabric-loom'
+}
+
+version = "${rootProject.minecraft_version}-${rootProject.mod_version}-fabric"
+
+base {
+    archivesName = "${rootProject.mod_id}"
+}
+
+sourceSets {
+    main {
+        java {
+            srcDir file('../../../core/src/main/java')
+            srcDir project(':common').file('src/main/java')
+        }
+        resources {
+            srcDir project(':common').file('src/main/resources')
+        }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${rootProject.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${rootProject.fabric_loader_version}"
+}
+
+processResources {
+    def props = [
+            mod_id               : rootProject.mod_id,
+            mod_name             : rootProject.mod_name,
+            mod_version          : rootProject.mod_version,
+            mod_author           : rootProject.mod_author,
+            mod_license          : rootProject.mod_license,
+            minecraft_version    : rootProject.minecraft_version,
+            fabric_loader_version: rootProject.fabric_loader_version
+    ]
+    inputs.properties props
+    filesMatching(['fabric.mod.json', '*.mixins.json']) {
+        expand props
+    }
+}
+
+jar {
+    from(rootProject.file('../../LICENSE')) {
+        rename { "LICENSE_${rootProject.mod_id}" }
+    }
+}

@@ -1,0 +1,49 @@
+plugins {
+    id 'java-library'
+}
+
+group = 'io.github.speechlessmanbilibili.solosync'
+version = '1.0.0'
+
+java {
+    // 核心模块固定输出 Java 17 字节码，便于 1.20.1、1.21.1、26.1.2 与 26.3 全版本共享
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+    withSourcesJar()
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'com.google.code.gson:gson:2.11.0'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}
+
+test {
+    useJUnitPlatform()
+    // 兼容 Windows 含非 ASCII 字符的项目路径：JVM 解析 @argfile 使用系统代码页，
+    // 若工程路径含中文字符则将编译产物镜像到纯 ASCII 临时目录供测试进程加载。
+    boolean isWindows = System.getProperty('os.name').toLowerCase().contains('win')
+    boolean hasNonAsciiPath = projectDir.absolutePath.chars().anyMatch { it > 127 }
+    if (isWindows && hasNonAsciiPath) {
+        def asciiTmp = new File(System.getProperty('java.io.tmpdir'), "solosync-core-test-classes")
+        doFirst {
+            delete(asciiTmp)
+            copy {
+                from(sourceSets.main.output)
+                from(sourceSets.test.output)
+                into(asciiTmp)
+            }
+            testClassesDirs = files(asciiTmp)
+            classpath = files(asciiTmp) + classpath.filter { !it.absolutePath.startsWith(projectDir.absolutePath) }
+        }
+    }
+}
