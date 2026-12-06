@@ -1,0 +1,295 @@
+package dev.solosync.core;
+
+/**
+ * 生物身体、头部与原版特定实体（恶魂、凋灵、史莱姆与疣猪兽）平滑动画与转向修复数学库。
+ * 全部采用纯数值无状态函数设计，便于全版本共用及精确单元测试。
+ */
+public final class MobAnimationMath {
+
+    /** 身体与头部允许的最大夹角（单位为度），与原版肩颈约束保持一致 */
+    public static final float MAX_BODY_HEAD_ANGLE_DIFF = 75.0f;
+
+    /** 认为已经对齐目标角度的极小收敛阈值（单位为度） */
+    private static final float SNAP_EPSILON_DEGREES = 0.05f;
+
+    /** 恶魂蓄力标准总刻数（20 刻等于 1 秒） */
+    public static final float GHAST_CHARGE_TICKS = 20.0f;
+
+    /** 恶魂释放蓄力后的快速回落速率（每刻减少进度） */
+    private static final float GHAST_RELEASE_DECAY_PER_TICK = 0.25f;
+
+    /** 零刻同步下判定服务端发生大角度朝向跳变的阈值（单位为度） */
+    public static final float LARGE_YAW_STEP_THRESHOLD_DEGREES = 35.0f;
+
+    /** 史莱姆拉伸分母安全下限，防止极端负挤压值触发除零或负缩放倒置 */
+    private static final float MIN_SLIME_STRETCH_DENOM = 0.05f;
+
+    private MobAnimationMath() {
+    }
+
+    /**
+     * 将任意角度规范至 [-180, 180) 区间，并对非有限浮点值安全回退为 0。
+     */
+    public static float wrapDegrees(float degrees) {
+        if (!Float.isFinite(degrees)) {
+            return 0.0f;
+        }
+        float wrapped = degrees % 360.0f;
+        if (wrapped >= 180.0f) {
+            wrapped -= 360.0f;
+        }
+        if (wrapped < -180.0f) {
+            wrapped += 360.0f;
+        }
+        return wrapped;
+    }
+
+    /**
+     * 按最短路径在两个角度之间进行线性插值。
+     */
+    public static float rotLerp(float delta, float start, float end) {
+        return start + delta * wrapDegrees(end - start);
+    }
+
+    /**
+     * 生物身体每刻平滑缓动追随目标朝向。
+     * 取代原版超过 15 度才生硬跳变的逻辑，每刻均按指数缓动连续逼近，同时保持最大肩颈夹角限制。
+     *
+     * @param currentBodyYaw 当前身体偏航角
+     * @param targetYaw      目标朝向（移动时为移动方向，静止时通常为头部偏航角）
+     * @param easeFactor     缓动系数（推荐 0.20～0.35）
+     * @param maxHeadDiff    允许与目标朝向保持的最大夹角（通常为 50～75 度，允许 0 表示刚性对齐）
+     * @return 更新后的身体偏航角
+     */
+    public static float stepSmoothBodyYaw(float currentBodyYaw, float targetYaw, float easeFactor, float maxHeadDiff) {
+        float clampedEase = Math.max(0.05f, Math.min(1.0f, easeFactor));
+        float diff = wrapDegrees(targetYaw - currentBodyYaw);
+        if (Math.abs(diff) <= SNAP_EPSILON_DEGREES) {
+            return targetYaw;
+        }
+        float nextBodyYaw = currentBodyYaw + diff * clampedEase;
+        float postDiff = wrapDegrees(targetYaw - nextBodyYaw);
+        float clampedMaxDiff = Math.max(0.0f, Math.min(120.0f, maxHeadDiff));
+        if (postDiff < -clampedMaxDiff) {
+            nextBodyYaw = targetYaw + clampedMaxDiff;
+        } else if (postDiff > clampedMaxDiff) {
+            nextBodyYaw = targetYaw - clampedMaxDiff;
+        }
+        return nextBodyYaw;
+    }
+
+    /**
+     * 可选特性：让静止且无主动注视目标的生物偏航角温和贴合身体朝向。
+     */
+    public static float stepYawFollowBody(float currentYaw, float bodyYaw, float followFactor) {
+        float clampedFactor = Math.max(0.02f, Math.min(0.5f, followFactor));
+        float diff = wrapDegrees(bodyYaw - currentYaw);
+        if (Math.abs(diff) <= SNAP_EPSILON_DEGREES) {
+            return bodyYaw;
+        }
+        return currentYaw + diff * clampedFactor;
+    }
+
+    /**
+     * 生物头部平滑减速旋转算法（用于 LookControl.rotateTowards）。
+     * 当剩余角度大于 slowZoneDegrees 时按原版最大角速度转动，进入减速区后平滑衰减步长以实现自然缓停。
+     *
+     * @param currentAngle    当前头部角度
+     * @param targetAngle     目标注视角度
+     * @param maxDelta        单刻允许的最大角速度（单位为度每刻）
+     * @param slowZoneDegrees 进入减速区的夹角阈值（单位为度）
+     * @return 本刻更新后的头部角度
+     */
+    public static float stepEasedHeadRotation(float currentAngle, float targetAngle, float maxDelta, float slowZoneDegrees) {
+        if (maxDelta <= 0.0f || !Float.isFinite(maxDelta)) {
+            return currentAngle;
+        }
+        float diff = wrapDegrees(targetAngle - currentAngle);
+        float absDiff = Math.abs(diff);
+        if (absDiff <= SNAP_EPSILON_DEGREES) {
+            return targetAngle;
+        }
+
+        float safeZone = Math.max(5.0f, slowZoneDegrees);
+        float stepMagnitude;
+        if (absDiff >= safeZone) {
+            stepMagnitude = Math.min(absDiff, maxDelta);
+        } else {
+            // 在减速区内按缓出比例平滑降速，同时保留最低推进速度防止无限趋近不收敛
+            float ratio = absDiff / safeZone;
+            float easedFactor = 0.25f + 0.75f * ratio;
+            stepMagnitude = Math.min(absDiff, Math.max(SNAP_EPSILON_DEGREES, maxDelta * easedFactor * ratio + absDiff * 0.28f));
+            stepMagnitude = Math.min(stepMagnitude, Math.min(absDiff, maxDelta));
+        }
+        return currentAngle + Math.copySign(stepMagnitude, diff);
+    }
+
+    /**
+     * 根据单刻旋转变化幅度决定零刻同步模式下的插值步数。
+     * 常规小角度同步直接 1 步到位，仅当服务端发生超过 35 度的大步长朝向跳变时平滑使用 2 步，
+     * 既避免朝向闪烁又保证必然收敛到服务端真实目标角。
+     */
+    public static int chooseZeroTickSteps(float currentYaw, float targetYaw) {
+        float absDiff = Math.abs(wrapDegrees(targetYaw - currentYaw));
+        return absDiff > LARGE_YAW_STEP_THRESHOLD_DEGREES ? 2 : 1;
+    }
+
+    /**
+     * 推进客户端恶魂蓄力膨胀进度，取值范围 [0.0f, 1.0f]。
+     */
+    public static float stepGhastCharge(float currentProgress, boolean isCharging) {
+        float clamped = Math.max(0.0f, Math.min(1.0f, currentProgress));
+        if (isCharging) {
+            return Math.min(1.0f, clamped + (1.0f / GHAST_CHARGE_TICKS));
+        }
+        return Math.max(0.0f, clamped - GHAST_RELEASE_DECAY_PER_TICK);
+    }
+
+    /**
+     * 计算恶魂蓄力膨胀渲染缩放分量，返回长度为 2 的数组：[scaleXZ, scaleY]。
+     *
+     * @param interpolatedCharge 按局部刻插值后的蓄力进度 [0, 1]
+     * @param style              样式标识，可选 classic_enhanced 或 pulsing
+     * @return [水平宽度缩放倍率, 垂直高度缩放倍率]（均相对于原版基准倍率 4.5）
+     */
+    public static float[] computeGhastScaleFactors(float interpolatedCharge, String style) {
+        float charge = Math.max(0.0f, Math.min(1.0f, interpolatedCharge));
+        if (charge <= 0.0001f) {
+            return new float[]{1.0f, 1.0f};
+        }
+
+        if (SoloSyncConstants.GHAST_STYLE_PULSING.equals(style)) {
+            // 呼吸脉动风格：带有微幅高频呼吸脉冲的鼓胀形变，临发射前急剧聚气
+            float curve = charge * charge;
+            float pulse = (float) Math.sin(charge * Math.PI * 4.0) * 0.03f * charge;
+            float scaleXZ = 1.0f + 0.18f * curve + pulse;
+            float scaleY = 1.0f - 0.14f * curve - pulse * 0.5f;
+            return new float[]{scaleXZ, Math.max(0.75f, scaleY)};
+        }
+
+        // 经典增强风格（延续 Minecraft 1.2.5 原版缩放机制并平滑化）：
+        // 蓄力时沿水平方向鼓胀约 +15%，垂直方向轻微压扁约 -12%，视觉张力饱满且无突变
+        float smooth = charge * charge * (3.0f - 2.0f * charge);
+        float scaleXZ = 1.0f + 0.15f * smooth;
+        float scaleY = 1.0f - 0.12f * smooth;
+        return new float[]{scaleXZ, scaleY};
+    }
+
+    /**
+     * 计算恶魂火球从嘴部前方发射时的世界空间偏移量 [offsetX, offsetY, offsetZ]。
+     * 恶魂体高约 4.0 格，其张开的嘴位于模型底部向上约 30% 高度处，向前略微超出碰撞体边缘。
+     *
+     * @param lookX        单位视线方向 X 分量
+     * @param lookY        单位视线方向 Y 分量
+     * @param lookZ        单位视线方向 Z 分量
+     * @param entityHeight 恶魂实体高度（标准恶魂为 4.0）
+     * @return 相对于恶魂脚底中心 (x, y, z) 的偏移向量 [dx, dy, dz]
+     */
+    public static double[] computeGhastMouthFireballOffset(double lookX, double lookY, double lookZ, double entityHeight) {
+        double len = Math.sqrt(lookX * lookX + lookY * lookY + lookZ * lookZ);
+        double nx = len > 1.0e-6 ? lookX / len : 0.0;
+        double ny = len > 1.0e-6 ? lookY / len : 0.0;
+        double nz = len > 1.0e-6 ? lookZ / len : 1.0;
+
+        // 沿视线前推约 2.6 格（刚好在恶魂 2.0 格半径正面嘴唇外部，防止误撞自身）
+        double forwardDist = Math.max(1.5, entityHeight * 0.65);
+        double mouthBaseY = entityHeight * 0.30;
+        return new double[]{
+                nx * forwardDist,
+                mouthBaseY + ny * (forwardDist * 0.35),
+                nz * forwardDist
+        };
+    }
+
+    /**
+     * 修复凋灵追击远距目标时左右反复摇摆的问题（MC-272049）。
+     * 基于凋灵到主目标的水平向量计算稳定期望偏航角，并按每刻最大角速度平滑转向，不再受微小横向移动漂移干扰。
+     *
+     * @param currentYaw     凋灵当前主身偏航角
+     * @param targetDx       目标 X 与凋灵 X 之差
+     * @param targetDz       目标 Z 与凋灵 Z 之差
+     * @param maxTurnPerTick 单刻最大转向角速度（推荐 10.0 度）
+     * @return 稳定后的凋灵主身偏航角
+     */
+    public static float computeStabilizedWitherYaw(float currentYaw, double targetDx, double targetDz, float maxTurnPerTick) {
+        double horizSq = targetDx * targetDx + targetDz * targetDz;
+        if (horizSq < 1.0e-4) {
+            return currentYaw;
+        }
+        // Minecraft 偏航角定义：atan2(dz, dx) * 180 / PI - 90
+        float desiredYaw = (float) (Math.atan2(targetDz, targetDx) * (180.0 / Math.PI)) - 90.0f;
+        float diff = wrapDegrees(desiredYaw - currentYaw);
+        float limit = Math.max(1.0f, maxTurnPerTick);
+        if (diff > limit) {
+            diff = limit;
+        } else if (diff < -limit) {
+            diff = -limit;
+        }
+        return currentYaw + diff;
+    }
+
+    /**
+     * 计算凋灵副头相对于插值后身体的弧度偏航角，确保局部刻插值连续且方向正确。
+     */
+    public static float computeWitherSideHeadRelativeYawRad(float prevHeadYaw, float currHeadYaw,
+                                                           float prevBodyYaw, float currBodyYaw,
+                                                           float partialTick) {
+        float interpHead = rotLerp(partialTick, prevHeadYaw, currHeadYaw);
+        float interpBody = rotLerp(partialTick, prevBodyYaw, currBodyYaw);
+        float relDegrees = wrapDegrees(interpHead - interpBody);
+        return (float) Math.toRadians(relDegrees);
+    }
+
+    /**
+     * 计算凋灵副头插值后的弧度俯仰角。
+     */
+    public static float computeWitherSideHeadPitchRad(float prevHeadPitch, float currHeadPitch, float partialTick) {
+        float interpPitch = prevHeadPitch + partialTick * (currHeadPitch - prevHeadPitch);
+        return (float) Math.toRadians(interpPitch);
+    }
+
+    /**
+     * 计算史莱姆按局部刻插值后的平滑挤压缩放分量 [scaleXZ, scaleY]。
+     * 对局部刻与拉伸分母均施加边界保护，防止极端负挤压值引发除零或倒置。
+     *
+     * @param prevSquish  上一刻 oSquish 挤压值
+     * @param currSquish  当前刻 squish 挤压值
+     * @param partialTick 当前帧局部刻 [0, 1]
+     * @param slimeSize   史莱姆尺寸等级（通常大于等于 1）
+     * @return [水平缩放倍率, 垂直缩放倍率]
+     */
+    public static float[] computeSlimeSquishScale(float prevSquish, float currSquish, float partialTick, float slimeSize) {
+        float safeSize = Math.max(1.0f, slimeSize);
+        float safePartial = Math.max(0.0f, Math.min(1.0f, partialTick));
+        float interpSquish = prevSquish + safePartial * (currSquish - prevSquish);
+        float stretch = interpSquish / (safeSize * 0.5f + 1.0f);
+        float denom = Math.max(MIN_SLIME_STRETCH_DENOM, stretch + 1.0f);
+        float inv = 1.0f / denom;
+        float scaleXZ = inv * safeSize;
+        float scaleY = denom * safeSize;
+        return new float[]{scaleXZ, scaleY};
+    }
+
+    /**
+     * 计算疣猪兽与僵尸疣猪兽攻击挑头动画按局部刻平滑插值后的三角波进度因子（MC-177259）。
+     * 与原版 HoglinModel 使用的 1.0 - |10 - 2 * ticks| / 10 曲线保持完全同形，
+     * 仅将整数剩余刻替换为连续浮点剩余刻 smoothRemaining，消除 20 FPS 顿挫。
+     *
+     * @param smoothRemainingTicks 连续浮点剩余攻击刻（范围为 0.0～10.0）
+     * @return 归一化插值进度因子，范围 [0.0f, 1.0f]
+     */
+    public static float computeSmoothHoglinHeadbuttFactor(float smoothRemainingTicks) {
+        float clamped = Math.max(0.0f, Math.min(10.0f, smoothRemainingTicks));
+        return Math.max(0.0f, Math.min(1.0f, 1.0f - Math.abs(10.0f - 2.0f * clamped) / 10.0f));
+    }
+
+    /**
+     * 将角度限制在指定对称闭区间 [-limitDegrees, +limitDegrees] 内。
+     */
+    public static float clampRelativeAngle(float angle, float referenceAngle, float limitDegrees) {
+        float diff = wrapDegrees(angle - referenceAngle);
+        float limit = Math.abs(limitDegrees);
+        float clamped = Math.max(-limit, Math.min(limit, diff));
+        return referenceAngle + clamped;
+    }
+}

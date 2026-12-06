@@ -2,7 +2,7 @@ plugins {
     id 'java-library'
 }
 
-group = 'io.github.speechlessmanbilibili.solosync'
+group = 'dev.solosync'
 version = '1.0.1'
 
 java {

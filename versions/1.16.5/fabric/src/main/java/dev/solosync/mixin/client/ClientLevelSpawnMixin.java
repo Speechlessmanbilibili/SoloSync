@@ -1,0 +1,40 @@
+package dev.solosync.mixin.client;
+
+import dev.solosync.core.SoloSyncConfig;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+/**
+ * 1.16.5 客户端实体生成首刻历史坐标与朝向对齐 Mixin，消除弹射物与掉落物出生瞬间从原点闪回拉影。
+ */
+@Mixin(ClientLevel.class)
+public abstract class ClientLevelSpawnMixin {
+
+    @Inject(method = "putNonPlayerEntity", at = @At("HEAD"))
+    private void solosync$alignSpawnOldState(int entityId, Entity entity, CallbackInfo ci) {
+        if (!SoloSyncConfig.get().fixEntitySpawnPhase || entity == null) {
+            return;
+        }
+        double x = entity.getX();
+        double y = entity.getY();
+        double z = entity.getZ();
+        entity.xo = x;
+        entity.yo = y;
+        entity.zo = z;
+        entity.xOld = x;
+        entity.yOld = y;
+        entity.zOld = z;
+        entity.yRotO = entity.yRot;
+        entity.xRotO = entity.xRot;
+        if (entity instanceof LivingEntity) {
+            LivingEntity living = (LivingEntity) entity;
+            living.yBodyRotO = living.yBodyRot;
+            living.yHeadRotO = living.yHeadRot;
+        }
+    }
+}

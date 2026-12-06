@@ -1,0 +1,143 @@
+package dev.solosync.mixin.client;
+
+import dev.solosync.client.SoloSyncClientRuntime;
+import dev.solosync.core.MobAnimationMath;
+import dev.solosync.core.SoloSyncConfig;
+import net.minecraft.client.entity.player.ClientPlayerEntity;
+import net.minecraft.client.network.play.ClientPlayNetHandler;
+import net.minecraft.client.world.ClientWorld;
+import net.minecraft.entity.Entity;
+import net.minecraft.network.datasync.EntityDataManager;
+import net.minecraft.network.play.server.SDestroyEntitiesPacket;
+import net.minecraft.network.play.server.SEntityMetadataPacket;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.util.List;
+
+/**
+ * 1.16.5 Forge 客户端数据包同步、下落方块捕获与轻点输入防双跳 Mixin。
+ */
+@Mixin(ClientPlayNetHandler.class)
+public abstract class ClientPacketListenerMixin {
+
+    /** 超过该平方距离（32 格）视为长距离传送，直接刷新历史坐标避免画面拉影 */
+    private static final double TELEPORT_SNAP_DISTANCE_SQ = 32.0 * 32.0;
+
+    @Shadow
+    private ClientWorld level;
+
+    @Redirect(
+            method = "handleMoveEntity",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/entity/Entity;lerpTo(DDDFFIZ)V"
+            )
+    )
+    private void solosync$applyZeroTickMove(Entity entity, double x, double y, double z,
+                                            float yRot, float xRot, int steps, boolean teleport) {
+        this.solosync$dispatchEntityLerp(entity, x, y, z, yRot, xRot, steps, teleport);
+    }
+
+    @Redirect(
+            method = "handleTeleportEntity",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/entity/Entity;lerpTo(DDDFFIZ)V"
+            )
+    )
+    private void solosync$applyZeroTickTeleport(Entity entity, double x, double y, double z,
+                                                float yRot, float xRot, int steps, boolean teleport) {
+        this.solosync$dispatchEntityLerp(entity, x, y, z, yRot, xRot, steps, teleport);
+    }
+
+    @Redirect(
+            method = "handleRotateMob",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/entity/Entity;lerpHeadTo(FI)V"
+            )
+    )
+    private void solosync$applyZeroTickHeadRotate(Entity entity, float yHeadRot, int steps) {
+        if (SoloSyncClientRuntime.isZeroTickSyncActive() && !(entity instanceof ClientPlayerEntity)) {
+            entity.lerpHeadTo(yHeadRot, 1);
+            return;
+        }
+        entity.lerpHeadTo(yHeadRot, steps);
+    }
+
+    @Inject(
+            method = "handleRemoveEntity",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/network/play/server/SDestroyEntitiesPacket;getEntityIds()[I",
+                    shift = At.Shift.BEFORE
+            )
+    )
+    private void solosync$captureRemovingFallingBlocks(SDestroyEntitiesPacket packet, CallbackInfo ci) {
+        if (!SoloSyncConfig.get().smoothFallingBlockLanding || this.level == null) {
+            return;
+        }
+        int[] ids = packet.getEntityIds();
+        for (int entityId : ids) {
+            Entity entity = this.level.getEntity(entityId);
+            if (entity != null) {
+                SoloSyncClientRuntime.onClientEntityRemoving(this.level, entity);
+            }
+        }
+    }
+
+    @Redirect(
+            method = "handleSetEntityData",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/network/datasync/EntityDataManager;assignValues(Ljava/util/List;)V"
+            )
+    )
+    private void solosync$protectLocalPlayerInputPose(EntityDataManager data,
+                                                      List<EntityDataManager.DataEntry<?>> values,
+                                                      SEntityMetadataPacket packet) {
+        if (!SoloSyncConfig.get().fixRapidInputPoseDoubleBounce || this.level == null) {
+            data.assignValues(values);
+            return;
+        }
+        Entity entity = this.level.getEntity(packet.getId());
+        if (!(entity instanceof ClientPlayerEntity)) {
+            data.assignValues(values);
+            return;
+        }
+        ClientPlayerEntity localPlayer = (ClientPlayerEntity) entity;
+        List<EntityDataManager.DataEntry<?>> filtered =
+                SoloSyncClientRuntime.filterLocalPlayerEntityData(localPlayer, values);
+        data.assignValues(filtered);
+    }
+
+    @Unique
+    private void solosync$dispatchEntityLerp(Entity entity, double x, double y, double z,
+                                             float yRot, float xRot, int steps, boolean teleport) {
+        if (!SoloSyncClientRuntime.isZeroTickSyncActive() || entity instanceof ClientPlayerEntity) {
+            entity.lerpTo(x, y, z, yRot, xRot, steps, teleport);
+            return;
+        }
+        double dx = x - entity.getX();
+        double dy = y - entity.getY();
+        double dz = z - entity.getZ();
+        if (dx * dx + dy * dy + dz * dz > TELEPORT_SNAP_DISTANCE_SQ) {
+            entity.xo = x;
+            entity.yo = y;
+            entity.zo = z;
+            entity.xOld = x;
+            entity.yOld = y;
+            entity.zOld = z;
+            entity.lerpTo(x, y, z, yRot, xRot, 1, teleport);
+            return;
+        }
+        int zeroTickSteps = MobAnimationMath.chooseZeroTickSteps(entity.yRot, yRot);
+        entity.lerpTo(x, y, z, yRot, xRot, zeroTickSteps, teleport);
+    }
+}

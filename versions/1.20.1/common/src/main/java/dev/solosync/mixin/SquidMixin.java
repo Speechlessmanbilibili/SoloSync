@@ -1,0 +1,35 @@
+package dev.solosync.mixin;
+
+import dev.solosync.core.SoloSyncConfig;
+import net.minecraft.world.entity.animal.Squid;
+import net.minecraft.world.phys.Vec3;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Redirect;
+
+/**
+ * 1.20.1 鱿鱼与发光鱿鱼水中移动朝向平滑修复 Mixin（MC-225422）。
+ */
+@Mixin(Squid.class)
+public abstract class SquidMixin {
+
+    @Redirect(
+            method = "aiStep",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/world/entity/animal/Squid;getDeltaMovement()Lnet/minecraft/world/phys/Vec3;",
+                    ordinal = 0
+            )
+    )
+    private Vec3 solosync$useObservedMotionOnClient(Squid self) {
+        Vec3 motion = self.getDeltaMovement();
+        if (!self.level().isClientSide || !SoloSyncConfig.get().smoothSquidMovement) {
+            return motion;
+        }
+        if (motion.lengthSqr() > 1.0e-5) {
+            return motion;
+        }
+        Vec3 observed = new Vec3(self.getX() - self.xo, self.getY() - self.yo, self.getZ() - self.zo);
+        return observed.lengthSqr() > 1.0e-6 ? observed : motion;
+    }
+}

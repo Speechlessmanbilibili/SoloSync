@@ -1,0 +1,11 @@
+package dev.solosync.access;
+
+/**
+ * 26.3 凋灵副头历史旋转角访问接口。
+ */
+public interface WitherHeadRotationAccessor {
+
+    float solosync$getPrevHeadYRot(int headIndex);
+
+    float solosync$getPrevHeadXRot(int headIndex);
+}

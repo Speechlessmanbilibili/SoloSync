@@ -1,0 +1,51 @@
+package dev.solosync.mixin.client;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import dev.solosync.client.SoloSyncClientRuntime;
+import dev.solosync.core.SoloSyncConfig;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.world.entity.LivingEntity;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Redirect;
+
+/**
+ * 1.16.5 背包与坐骑物品栏 3D 实体预览丝滑插值修复 Mixin（MC-265935 与 MC-270630）。
+ * 通过重定向 RenderSystem.runAsFancy 并以局部保存配合 try-finally，确保异常与嵌套调用下均不泄漏预览状态或污染历史朝向角，同时不依赖任何 lambda 名称。
+ */
+@Mixin(InventoryScreen.class)
+public abstract class InventoryScreenMixin {
+
+    @Redirect(
+            method = "renderEntityInInventory",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/mojang/blaze3d/systems/RenderSystem;runAsFancy(Ljava/lang/Runnable;)V",
+                    remap = false
+            )
+    )
+    private static void solosync$renderInventoryEntitySmoothly(Runnable originalAction,
+                                                             int x, int y, int scale,
+                                                             float mouseX, float mouseY,
+                                                             LivingEntity entity) {
+        if (!SoloSyncConfig.get().smoothInventoryEntityPreview) {
+            RenderSystem.runAsFancy(originalAction);
+            return;
+        }
+        float prevBodyRotO = entity.yBodyRotO;
+        float prevYRotO = entity.yRotO;
+        float prevXRotO = entity.xRotO;
+        entity.yBodyRotO = entity.yBodyRot;
+        entity.yRotO = entity.yRot;
+        entity.xRotO = entity.xRot;
+        SoloSyncClientRuntime.beginInventoryEntityRender();
+        try {
+            RenderSystem.runAsFancy(originalAction);
+        } finally {
+            SoloSyncClientRuntime.endInventoryEntityRender();
+            entity.yBodyRotO = prevBodyRotO;
+            entity.yRotO = prevYRotO;
+            entity.xRotO = prevXRotO;
+        }
+    }
+}

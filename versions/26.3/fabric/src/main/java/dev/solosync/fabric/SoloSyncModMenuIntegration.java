@@ -1,0 +1,18 @@
+package dev.solosync.fabric;
+
+import com.terraformersmc.modmenu.api.ConfigScreenFactory;
+import com.terraformersmc.modmenu.api.ModMenuApi;
+import dev.solosync.core.SoloSyncConfig;
+import dev.solosync.fabric.config.SoloSyncConfigScreenProvider;
+
+/**
+ * SoloSync 26.3 的 Fabric Mod Menu 可选软兼容入口。
+ * 仅在客户端安装 Mod Menu 时由 Fabric Loader 惰性加载，未安装时零开销且不影响启动。
+ */
+public final class SoloSyncModMenuIntegration implements ModMenuApi {
+
+    @Override
+    public ConfigScreenFactory<?> getModConfigScreenFactory() {
+        return parent -> SoloSyncConfigScreenProvider.create(parent, SoloSyncConfig::save);
+    }
+}
