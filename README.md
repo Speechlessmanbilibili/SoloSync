@@ -41,30 +41,27 @@ Download prebuilt JARs from the [GitHub Releases](https://github.com/Speechlessm
 
 ### Singleplayer Sync & Low-Latency Pipeline
 
-- **Alternating Client–Server Tick Lockstep with Phase Alignment**: Keeps the integrated server and client ticking in strict 1:1 alternation while aligning the client timer phase whenever a server tick is consumed, eliminating beat jitter and false phase-mismatch unlocks; supports `/tick rate`, `/tick freeze`, and `/tick sprint` on modern versions, and automatically disables when opened to LAN.
+- **Alternating Client–Server Tick Lockstep & Nanosecond Phase-Locked Timer**: Keeps the integrated server and client ticking in strict 1:1 alternation while driving continuous nanosecond phase-locked `partialTick` interpolation (`nanosecondPhaseLockedTimer`), eliminating beat jitter and high-refresh-rate speed sawtooth on non-multiple-of-20 Hz monitors (such as 144 Hz and 165 Hz); supports `/tick rate`, `/tick freeze`, and `/tick sprint` on modern versions, and automatically disables when opened to LAN.
+- **Experimental Ultra-Low-Latency Same-Tick Roundtrip** (`ultraLowLatencyLockstep`, default `false`): Optional mode across all 6 Minecraft versions that sends client input first and lets the integrated server process and return results within the same tick when server MSPT stays below 8 ms (10–50 TPS), falling back smoothly to standard lockstep whenever load rises without unlocking or double-ticking.
 - **Automatic Lag Unlock & Steady Recovery**: Immediately unlocks the client when the integrated server falls behind target tick rate so framerate and camera movement stay smooth, then re-engages lockstep after 3 seconds (configurable) of consecutive lag-free ticks.
-- **Every-Tick Entity Sync & Zero-Tick Alignment**: Broadcasts entity updates every tick in pure singleplayer (automatically skipping LAN worlds and static hanging entities such as paintings and item frames) and flushes the local in-memory loopback packet queue right before each client tick, syncing knockback, hit flashes, sounds, and movement on the same tick while preserving short-step easing on large yaw turns.
-- **Zero Extra Vehicle Lerp**: Removes the extra forced interpolation lag added by vanilla minecarts and boats.
-- **Entity & Projectile Spawn Phase Alignment**: Aligns initial previous-tick positions and rotations on spawn so newly spawned entities and AI projectiles never snap back from an outdated origin on their first frame.
+- **Post-Tick Deferred Entity Sync, Distance LOD & Zero-Tick Alignment**: Defers singleplayer entity position broadcast until after entity ticking (`deferEntitySyncAfterTick`, 1.16.5+) to eliminate the inherent 1-tick pipeline lag; combines configurable Entity Sync Distance LOD (`entitySyncLod`, default near `48` blocks every tick / mid `80` blocks every 2 ticks / far vanilla cadence, plus automatic MSPT >60% backpressure) with pre-tick loopback packet flushing and zero-tick alignment while skipping LAN worlds and static hanging entities.
+- **Zero Extra Vehicle Lerp & Entity/Projectile Spawn Phase Alignment**: Removes vanilla minecart/boat extra forced interpolation delay and aligns initial previous-tick positions and rotations on spawn so newly spawned entities and AI projectiles never snap back on their first frame.
 - **Time-Conserving Post-Tick Partial Tick Recalculation**: Recomputes frame `partialTick` right after client ticks finish while advancing the clock reference conservatively to prevent long-term drift.
-- **Seamless Falling Block Landing**: Holds landed falling blocks in a lightweight overlay until their vanilla chunk section finishes rebuilding and uploading, or automatically uses a short bounded safety hold (`<= 65 ms`) when Sodium, Embeddium, or Rubidium is installed.
-- **Server Hitbox Debug Overlay**: Optional `renderServerHitboxes` setting draws true integrated-server entity hitboxes in green whenever vanilla hitboxes (`F3 + B`) are enabled in singleplayer.
+- **Two-Phase Seamless Falling Block Landing**: Holds landed falling blocks in a lightweight overlay until the exact vanilla chunk section mesh compiled after landing finishes uploading (and cleans up promptly on chunk unload), or automatically uses a short bounded safety hold (`<= 65 ms`) when Sodium, Embeddium, or Rubidium is installed.
+- **Debug Overlays & F3 Sync Telemetry**: Optional `renderServerHitboxes` draws true integrated-server entity hitboxes in green under `F3 + B`, and optional `showDebugSyncHud` appends a compact F3 telemetry line displaying lockstep mode (`LOCKED` / `LOCKED(ULL)` / `UNLOCKED`), MSPT, phase error, unlock count, and active LOD tier.
 
 ### Smooth Mob Animations & Vanilla Visual Fixes
 
-- **Smooth Mob Body & Head Rotation**: Replaces vanilla's abrupt 15-degree standing body snap with continuous per-tick easing, adds gradual head deceleration when approaching the look target, and supports optional yaw-follows-body idle alignment.
-- **Ghast Charge Swell & Mouth-Level Fireballs** (`MC-165038`): Restores and refines the Ghast pre-fire swelling animation (`classic_enhanced` and `pulsing` styles, automatically excluding friendly Ghast variants) and spawns fireballs cleanly in front of the mouth.
+- **Smooth Mob Body, Head & Skeleton Strafing Rotation** (`MC-121706`): Replaces vanilla's abrupt 15-degree standing body snap with continuous per-tick easing, adds gradual head deceleration when approaching the look target, supports optional yaw-follows-body idle alignment, and fixes skeleton head snapping while strafing.
+- **Ghast Charge Swell, Mouth-Level Fireballs & Smooth Flight** (`MC-165038`, `MC-185626`): Restores and refines the Ghast pre-fire swelling animation (`classic_enhanced` and `pulsing` styles, automatically excluding friendly Ghast variants), spawns fireballs cleanly in front of the mouth, and distributes periodic 2–6 tick flight impulse bursts into smooth per-tick thrust on 1.16.5–26.3 while preserving total impulse and average speed.
+- **Goat Ramming, Hoglin Attack & Shulker Head Interpolation** (`MC-177259`, `MC-201952`): Adds smooth frame interpolation to Goat ramming head-lowering (1.20.1–26.3), Hoglin headbutt attacks (1.16.5+), and Shulker head turns.
 - **Wither Yaw Stabilization & Model Alignment** (`MC-272049`): Eliminates far-target body yaw oscillation, centers the off-axis ribcage and tail, fixes side-head rotation pivots, corrects swapped left/right side-head mapping, and interpolates side-head turning.
-- **Slime Squish Interpolation**: Fixes the reversed previous-squish update order in 1.12.2–1.21.1 (`prevSquishFactor` / `oSquish`) so Slime squish animates smoothly between ticks.
-- **Melee Knockback Delay Fix** (`MC-297196`): Eliminates the 1–4 tick hesitation before struck mobs start moving after receiving melee knockback.
-- **Riding Camera Lag & Boat Fixes** (`MC-259512`, `MC-122731`, `MC-258579`): Eliminates horizontal 1-tick mouse lag while riding, boat turning stutter, and stiff third-person head turning (on 1.12.2, covers boat lerp and third-person player head inertia).
-- **26.3 Step Interpolation Stutter Hotfix** (`MC-311974`, `MC-311976`): Fixes initial-tick bias, sample-before-step ordering, incomplete reset state, and buffer-tick gaps in 26.3's step interpolator.
-- **Smooth Inventory & Mount 3D Entity Preview** (`MC-265935`, `MC-270630`): Replaces the hardcoded `1.0F` partial tick in inventory entity rendering with the real frame partial tick.
-- **Rapid Sneak/Sprint Input Double-Bounce Guard** (`MC-248973`, `MC-159163`): Filters stale server echo-backs of local crouch/sprint flags inside a configurable input window (`localInputGuardWindowMs`, default `150` ms, range `50`–`600` ms for high-ping servers) without overriding authoritative server states (burning, invisibility, glowing, forced crawling).
-- **Moving Projectile False Deflection Fix** (`MC-280250`, `MC-302221`): Prevents the client on 1.12.2–26.1.2 from locally bouncing arrows off stale entity hitboxes while shooting on the move.
-- **1.21.1 Enchanting Table Book Animation Fix** (`MC-273464`): Fixes choppy 3D enchanting book animation caused by passing the wrong delta tick during screen rendering.
-- **Hoglin Attack & Shulker Head Interpolation** (`MC-177259`, `MC-201952`): Adds smooth frame interpolation to Hoglin headbutt attacks (1.16.5+) and Shulker head turns.
-- **1.21.1 Experience Orb & Squid Smoothing** (`MC-278249`, `MC-225422`): Smooths 1.21.1 XP orb jitter and restores fluid client-side squid turning across 1.12.2–1.21.1.
+- **Slime Squish, Melee Knockback Delay & Riding Camera Fixes** (`MC-297196`, `MC-259512`, `MC-122731`, `MC-258579`): Fixes Slime squish interpolation (1.12.2–1.21.1), eliminates the 1–4 tick melee knockback hesitation, and eliminates horizontal 1-tick riding camera lag, boat turning stutter, and stiff third-person head turning (1.12.2–26.1.2).
+- **26.3 Step Interpolation & `/tick step` Fixes** (`MC-311974`, `MC-311976`, `MC-311292`, `MC-311328`): Fixes initial-tick bias, sample-before-step ordering, incomplete reset state, buffer-tick gaps, and broken entity/particle interpolation during frozen `/tick step` on 26.3.
+- **26.x Display Entity Interpolation Sync** (`MC-295859`, `MC-280245`): Protects `teleport_duration` from zero-tick flattening, computes exact tick-boundary interpolation progress instead of frame-rate-dependent cached progress, and resets transformation start ticks cleanly on continuous or mid-animation updates (26.1.2–26.3).
+- **Pause/Resume Jump, Rotation-Packet Lerp, Trig Overflow & Static Entity Teleport Fixes** (`MC-142160`, `MC-266656`, `MC-255263`, `MC-199467`, `MC-245895`, `MC-44654`): Eliminates single-frame scene jumps on singleplayer pause/resume (1.12.2–1.20.1), prevents rotation-only packets from breaking position lerp (1.16.5–1.20.1), prevents trig integer overflow from freezing long-lived entity animations and view bobbing (1.12.2–1.21.1), and restores client updates when End Crystals or Area Effect Clouds are pushed or teleported (1.12.2–26.1.2).
+- **Spawner Spin, Cape Spawn, 1.16.5 Elytra & Swim Pitch Fixes** (`MC-111339`, `MC-238971`, `MC-127749`, `MC-194080`, `MC-262804`): Fixes double-delta jitter on spawners and trial spawners (all versions), first-tick cape snap on spawn/respawn (all versions), 1.16.5 cape partial-tick interpolation and FPS-dependent elytra jitter, and 1.16.5–1.20.1 swimming pitch interpolation.
+- **UI Preview, Input Guard, Projectiles & Legacy Version Fixes** (`MC-265935`, `MC-270630`, `MC-248973`, `MC-159163`, `MC-280250`, `MC-302221`, `MC-121719`, `MC-105139`, `MC-273464`, `MC-278249`, `MC-225422`): Smooths inventory/mount 3D previews, guards rapid sneak/sprint inputs (`localInputGuardWindowMs`, default `150` ms, range `50`–`600` ms), prevents moving-arrow false client deflection (1.12.2–26.1.2), fixes 1.12.2 enchanting book and entity head lerp, fixes 1.21.1 enchanting book and XP orb jitter, and smooths squid movement (1.12.2–1.21.1).
 
 ## Multiplayer Compatibility
 
@@ -72,13 +69,15 @@ SoloSync can be installed on the **client only** when joining any vanilla or mod
 
 | Feature Group | Client Only | Client & Server |
 | --- | --- | --- |
-| Singleplayer lockstep & zero-tick entity sync | Singleplayer only | Singleplayer only |
-| Post-tick partial tick, seamless falling blocks & inventory 3D preview | Active | Active |
-| Mob body smoothing, Ghast swell, Wither model, Slime, Hoglin & Shulker animations | Active | Active |
-| Riding camera fixes, rapid input guard, arrow deflection guard & 26.3 interpolation hotfix | Active | Active |
-| Knockback delay fix, projectile spawn sync, mob head easing, Ghast mouth fireball & Wither yaw stabilization | Inactive | Active |
+| Singleplayer lockstep, server phase-locking, ULL mode, LOD, zero-tick entity sync & pause jump fix | Singleplayer only | Singleplayer only |
+| Nanosecond client timer, post-tick partial tick, two-phase falling blocks, F3 telemetry & inventory 3D preview | Active | Active |
+| Mob body smoothing, Ghast swell, Goat/Hoglin/Shulker/Slime/Wither models, spawner/cape/elytra/swim & trig overflow fixes | Active | Active |
+| Riding camera, rapid input guard, arrow deflection, rotation-packet lerp, 26.x Display & 26.3 interpolation fixes | Active | Active |
+| Knockback delay fix, projectile spawn sync, mob head easing, skeleton strafing, Ghast mouth fireball & smooth flight, static entity teleport & Wither yaw stabilization | Inactive | Active |
 
 ## Configuration & In-Game UI
+
+All configuration screens are driven by a unified schema (`SoloSyncConfigSchema`) with isolated draft editing and one-click **Reset to Defaults**:
 
 - **NeoForge (1.21.1, 26.1.2, 26.3)**: Native `config/solosync.toml` with built-in NeoForge `ConfigurationScreen` integration.
 - **Forge (1.12.2)**: Native `config/solosync.cfg` with built-in Forge `GuiConfig` screen in the Mods menu.
@@ -93,7 +92,13 @@ SoloSync can be installed on the **client only** when joining any vanilla or mod
   "tickLockstep": true,
   "unlockOnServerLag": true,
   "lockstepRecoverySeconds": 3.0,
+  "nanosecondPhaseLockedTimer": true,
+  "ultraLowLatencyLockstep": false,
   "syncEntityPositionsEveryTick": true,
+  "entitySyncLod": true,
+  "entitySyncLodNearBlocks": 48,
+  "entitySyncLodMidBlocks": 80,
+  "deferEntitySyncAfterTick": true,
   "zeroTickEntitySync": true,
   "vehicleZeroExtraLerp": true,
   "fixEntitySpawnPhase": true,
@@ -109,21 +114,35 @@ SoloSync can be installed on the **client only** when joining any vanilla or mod
   "ghastChargeSwellAnimation": true,
   "ghastSwellStyle": "classic_enhanced",
   "ghastFireballMouthSpawn": true,
+  "smoothGhastFlightAcceleration": true,
+  "smoothGoatRammingAnimation": true,
   "fixWitherFarTargetYawJitter": true,
   "fixWitherModelAndHeads": true,
   "interpolateSlimeSquish": true,
   "renderServerHitboxes": false,
+  "showDebugSyncHud": false,
   "fixKnockbackSyncDelay": true,
   "fixRidingCameraLagAndBoatJitter": true,
   "fix263StepInterpolationStutter": true,
+  "fix263TickStepInterpolation": true,
   "smoothInventoryEntityPreview": true,
+  "fixPausePartialTickJump": true,
+  "fixRotationPacketBreaksLerp": true,
+  "fixTrigOverflowAnimationFreeze": true,
+  "fixStaticEntityTeleportSync": true,
   "fixRapidInputPoseDoubleBounce": true,
   "localInputGuardWindowMs": 150,
   "fixMovingProjectileClientDeflection": true,
   "fixScreenRenderPartialTick": true,
   "smoothHoglinAndShulkerAnimations": true,
   "fixExperienceOrbJitter": true,
-  "smoothSquidMovement": true
+  "smoothSquidMovement": true,
+  "smoothSpawnerMobSpin": true,
+  "fixCapeSpawnAndElytraJitter": true,
+  "smoothSwimPitchTransition": true,
+  "fix112GuiEnchantmentAndHeadLerp": true,
+  "fixSkeletonStrafingLookJitter": true,
+  "fixDisplayEntityInterpolationSync": true
 }
 ```
 

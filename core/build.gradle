@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'io.github.speechlessmanbilibili.solosync'
-version = '1.0.1'
+version = '1.1.0'
 
 java {
     // 核心模块固定输出 Java 8 字节码，便于 1.12.2、1.16.5、1.20.1、1.21.1、26.1.2 与 26.3 全版本共享

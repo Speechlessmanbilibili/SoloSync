@@ -13,7 +13,7 @@ public final class SoloSyncConstants {
     public static final String MOD_NAME = "SoloSync";
 
     /** 模组当前语义化版本号 */
-    public static final String MOD_VERSION = "1.0.1";
+    public static final String MOD_VERSION = "1.1.0";
 
     /** 默认配置文件名 */
     public static final String CONFIG_FILE_NAME = "solosync.json";
