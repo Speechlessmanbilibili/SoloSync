@@ -25,12 +25,12 @@ public final class SoloSyncClothConfigScreen {
     }
 
     public static Screen create(Screen parent, Runnable onSaved) {
-        SoloSyncConfig cfg = SoloSyncConfig.get();
+        SoloSyncConfig cfg = SoloSyncConfig.get().copy();
         ConfigBuilder builder = ConfigBuilder.create()
                 .setParentScreen(parent)
                 .setTitle(tr("title"))
                 .setSavingRunnable(() -> {
-                    cfg.sanitize();
+                    SoloSyncConfig.applyRuntimeValues(cfg);
                     onSaved.run();
                 });
         ConfigEntryBuilder eb = builder.entryBuilder();
@@ -86,6 +86,11 @@ public final class SoloSyncClothConfigScreen {
         addBool(fixes, eb, "fixRidingCameraLagAndBoatJitter", cfg.fixRidingCameraLagAndBoatJitter, true, v -> cfg.fixRidingCameraLagAndBoatJitter = v);
         addBool(fixes, eb, "smoothInventoryEntityPreview", cfg.smoothInventoryEntityPreview, true, v -> cfg.smoothInventoryEntityPreview = v);
         addBool(fixes, eb, "fixRapidInputPoseDoubleBounce", cfg.fixRapidInputPoseDoubleBounce, true, v -> cfg.fixRapidInputPoseDoubleBounce = v);
+        fixes.addEntry(eb.startLongSlider(tr("localInputGuardWindowMs"), cfg.localInputGuardWindowMs,
+                        SoloSyncConstants.MIN_LOCAL_INPUT_GUARD_WINDOW_MS, SoloSyncConstants.MAX_LOCAL_INPUT_GUARD_WINDOW_MS)
+                .setDefaultValue(SoloSyncConstants.DEFAULT_LOCAL_INPUT_GUARD_WINDOW_MS)
+                .setTooltip(tip("localInputGuardWindowMs"))
+                .setSaveConsumer(v -> cfg.localInputGuardWindowMs = v).build());
         addBool(fixes, eb, "fixMovingProjectileClientDeflection", cfg.fixMovingProjectileClientDeflection, true, v -> cfg.fixMovingProjectileClientDeflection = v);
         addBool(fixes, eb, "smoothHoglinAndShulkerAnimations", cfg.smoothHoglinAndShulkerAnimations, true, v -> cfg.smoothHoglinAndShulkerAnimations = v);
         addBool(fixes, eb, "smoothSquidMovement", cfg.smoothSquidMovement, true, v -> cfg.smoothSquidMovement = v);

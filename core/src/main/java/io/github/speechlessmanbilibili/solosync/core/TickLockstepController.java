@@ -22,11 +22,20 @@ public final class TickLockstepController {
     /** 服务端等待客户端消费上一刻的最大安全阻塞时长（纳秒），防极端情况下死锁 */
     private static final long MAX_SERVER_WAIT_NANOS = 200_000_000L;
 
-    /** 脱锁开启时客户端等待服务端出刻的最大窗口（纳秒），避免拖垮帧率 */
+    /** 脱锁开启时客户端等待服务端出刻的极短微等待上限（纳秒），仅在服务端理论出刻前夕触发一次 */
+    private static final long MAX_PHASE_MICRO_WAIT_NANOS = 3_000_000L;
+
+    /** 距离理论服务端出刻时刻小于此提前量时，才启用极短微等待以实现同帧咬合 */
+    private static final long IMMINENT_TICK_LEAD_NANOS = 4_000_000L;
+
+    /** 脱锁开启时旧式 beforeClientTick 直接等待的最大窗口（纳秒） */
     private static final long MAX_CLIENT_WAIT_WHEN_UNLOCKABLE_NANOS = 12_000_000L;
 
     /** 脱锁关闭时客户端等待服务端的最大安全上限（纳秒） */
     private static final long MAX_CLIENT_WAIT_STRICT_NANOS = 150_000_000L;
+
+    /** 客户端长时间卡顿后允许保留的未消费服务端刻积压上限，超过则直接快进对齐最新刻 */
+    private static final long MAX_PENDING_BACKLOG = 4L;
 
     private static final TickLockstepController GLOBAL = new TickLockstepController();
 
@@ -40,9 +49,43 @@ public final class TickLockstepController {
         SKIP_AHEAD
     }
 
+    /** 锁步调度后对客户端局部刻计时器相位的同步指令 */
+    public enum TimerPhaseAction {
+        /** 保持原版计时器余刻与基准不变 */
+        KEEP,
+        /** 锁步触发消费服务端新刻，将客户端计时器余刻归零并同步当前毫秒基准 */
+        RESET_TO_ZERO,
+        /** 锁步跳过早到的冗余客户端刻，将局部刻钳制在刻尾（0.9999）以防画面倒退跳变 */
+        HOLD_AT_END
+    }
+
+    /** 锁步模式下单帧客户端逻辑刻数量与计时器相位协同决策 */
+    public static final class ClientTickSchedule {
+        public final int tickCount;
+        public final TimerPhaseAction phaseAction;
+
+        public ClientTickSchedule(int tickCount, TimerPhaseAction phaseAction) {
+            this.tickCount = tickCount;
+            this.phaseAction = phaseAction;
+        }
+
+        public static ClientTickSchedule keep(int tickCount) {
+            return new ClientTickSchedule(tickCount, TimerPhaseAction.KEEP);
+        }
+
+        public static ClientTickSchedule resetToZero() {
+            return new ClientTickSchedule(1, TimerPhaseAction.RESET_TO_ZERO);
+        }
+
+        public static ClientTickSchedule holdAtEnd() {
+            return new ClientTickSchedule(0, TimerPhaseAction.HOLD_AT_END);
+        }
+    }
+
     private final Object lock = new Object();
 
     private volatile boolean singleplayerSessionActive = false;
+    private volatile boolean lanPublished = false;
     private volatile boolean locked = false;
     private volatile boolean paused = false;
     private volatile boolean frozen = false;
@@ -52,8 +95,10 @@ public final class TickLockstepController {
     private long consumedServerTickSeq = 0L;
     private long lastServerTickStartNanos = -1L;
     private long prevServerTickStartNanos = -1L;
+    private long lastServerTickEndNanos = -1L;
     private long lastServerTickDurationNanos = 0L;
     private long stableSinceNanos = -1L;
+    private long microWaitedForServerSeq = -1L;
 
     public static TickLockstepController getInstance() {
         return GLOBAL;
@@ -66,6 +111,7 @@ public final class TickLockstepController {
     public void beginSingleplayerSession(long nowNanos) {
         synchronized (lock) {
             singleplayerSessionActive = true;
+            lanPublished = false;
             locked = false;
             paused = false;
             frozen = false;
@@ -74,8 +120,10 @@ public final class TickLockstepController {
             consumedServerTickSeq = 0L;
             lastServerTickStartNanos = -1L;
             prevServerTickStartNanos = -1L;
+            lastServerTickEndNanos = -1L;
             lastServerTickDurationNanos = 0L;
             stableSinceNanos = nowNanos;
+            microWaitedForServerSeq = -1L;
             lock.notifyAll();
         }
     }
@@ -86,12 +134,39 @@ public final class TickLockstepController {
     public void endSingleplayerSession() {
         synchronized (lock) {
             singleplayerSessionActive = false;
+            lanPublished = false;
             locked = false;
             paused = false;
             frozen = false;
             stableSinceNanos = -1L;
             lastServerTickStartNanos = -1L;
             prevServerTickStartNanos = -1L;
+            lastServerTickEndNanos = -1L;
+            microWaitedForServerSeq = -1L;
+            lock.notifyAll();
+        }
+    }
+
+    /**
+     * 更新内置服务端是否已对局域网公开的状态。
+     * 开启局域网联机后立刻解除锁步并唤醒等待线程，避免房主客户端状态阻塞联机玩家。
+     */
+    public void setLanPublished(boolean published, long nowNanos) {
+        synchronized (lock) {
+            if (this.lanPublished == published) {
+                return;
+            }
+            this.lanPublished = published;
+            if (published) {
+                this.locked = false;
+                this.stableSinceNanos = -1L;
+                this.prevServerTickStartNanos = -1L;
+                this.microWaitedForServerSeq = -1L;
+            } else {
+                this.prevServerTickStartNanos = -1L;
+                this.consumedServerTickSeq = this.serverTickSeq;
+                this.stableSinceNanos = nowNanos;
+            }
             lock.notifyAll();
         }
     }
@@ -107,10 +182,14 @@ public final class TickLockstepController {
             this.paused = isPaused;
             if (isPaused) {
                 prevServerTickStartNanos = -1L;
+                lastServerTickEndNanos = -1L;
+                microWaitedForServerSeq = -1L;
             } else {
-                // 取消暂停后重置间隔基准，避免把暂停时长误判为服务端卡顿
+                // 取消暂停后重置间隔与出刻基准，避免把暂停时长误判为服务端卡顿
                 prevServerTickStartNanos = -1L;
+                lastServerTickEndNanos = nowNanos;
                 consumedServerTickSeq = serverTickSeq;
+                microWaitedForServerSeq = -1L;
                 if (!locked) {
                     stableSinceNanos = nowNanos;
                 }
@@ -128,7 +207,7 @@ public final class TickLockstepController {
         SoloSyncConfig cfg = SoloSyncConfig.get();
         synchronized (lock) {
             updateTickRateLocked(currentTargetTickNanos, isFrozen);
-            if (!singleplayerSessionActive || !cfg.tickLockstep || paused || isFrozen) {
+            if (!singleplayerSessionActive || lanPublished || !cfg.tickLockstep || paused || isFrozen) {
                 lastServerTickStartNanos = nowNanos;
                 return;
             }
@@ -138,7 +217,8 @@ public final class TickLockstepController {
                 long waitStart = System.nanoTime();
                 long maxWaitNanos = Math.min(Math.max(targetTickNanos * 2L, 80_000_000L), MAX_SERVER_WAIT_NANOS);
                 long deadline = waitStart + maxWaitNanos;
-                while (singleplayerSessionActive && cfg.tickLockstep && locked && !paused && !frozen
+                while (singleplayerSessionActive && !lanPublished && SoloSyncConfig.get().tickLockstep
+                        && locked && !paused && !frozen
                         && serverTickSeq > consumedServerTickSeq
                         && !Thread.currentThread().isInterrupted()) {
                     long remaining = deadline - System.nanoTime();
@@ -172,6 +252,7 @@ public final class TickLockstepController {
             long start = lastServerTickStartNanos >= 0L ? lastServerTickStartNanos : nowNanos;
             long duration = Math.max(0L, nowNanos - start);
             lastServerTickDurationNanos = duration;
+            lastServerTickEndNanos = nowNanos;
 
             long interval = prevServerTickStartNanos >= 0L ? Math.max(0L, start - prevServerTickStartNanos) : targetTickNanos;
 
@@ -180,7 +261,7 @@ public final class TickLockstepController {
                     && interval > (long) (targetTickNanos * LAG_INTERVAL_RATIO)
                     && duration > targetTickNanos / 2L;
 
-            if (!cfg.tickLockstep || paused || isFrozen) {
+            if (!cfg.tickLockstep || lanPublished || paused || isFrozen) {
                 locked = false;
                 stableSinceNanos = -1L;
             } else if (cfg.unlockOnServerLag && (durationLag || intervalLag)) {
@@ -197,6 +278,7 @@ public final class TickLockstepController {
                     if (nowNanos - stableSinceNanos >= requiredStableNanos) {
                         locked = true;
                         consumedServerTickSeq = serverTickSeq;
+                        microWaitedForServerSeq = -1L;
                     }
                 }
             }
@@ -213,7 +295,7 @@ public final class TickLockstepController {
     public ClientTickDecision beforeClientTick(boolean isPaused, boolean isFrozen, boolean allowWait) {
         SoloSyncConfig cfg = SoloSyncConfig.get();
         synchronized (lock) {
-            if (!singleplayerSessionActive || !cfg.tickLockstep || isPaused || isFrozen) {
+            if (!singleplayerSessionActive || lanPublished || !cfg.tickLockstep || isPaused || isFrozen) {
                 return ClientTickDecision.PROCEED_FREE;
             }
             if (!locked) {
@@ -232,7 +314,8 @@ public final class TickLockstepController {
                     ? Math.min(Math.max(targetTickNanos / 4L, 4_000_000L), MAX_CLIENT_WAIT_WHEN_UNLOCKABLE_NANOS)
                     : Math.min(Math.max(targetTickNanos * 2L, 60_000_000L), MAX_CLIENT_WAIT_STRICT_NANOS);
             long deadline = System.nanoTime() + waitBudget;
-            while (singleplayerSessionActive && cfg.tickLockstep && locked && !paused && !frozen
+            while (singleplayerSessionActive && !lanPublished && SoloSyncConfig.get().tickLockstep
+                    && locked && !paused && !frozen
                     && serverTickSeq <= consumedServerTickSeq
                     && !Thread.currentThread().isInterrupted()) {
                 long remaining = deadline - System.nanoTime();
@@ -275,40 +358,126 @@ public final class TickLockstepController {
     }
 
     /**
-     * 计算锁步模式下当前帧应当执行的客户端刻次数，并在需要时于调度阶段同步等待服务端出刻，
-     * 防止单帧客户端连续补多刻打破 1:1 交替相位，且严格遵守 SKIP_AHEAD 决策。
+     * 计算锁步模式下当前帧应当执行的客户端刻次数以及客户端局部刻计时器相位同步策略。
+     *
+     * <p>核心相位对齐机制：
+     * <ul>
+     *   <li>当服务端产出新一刻时，立刻安排 1 次客户端刻并指令客户端计时器将余刻归零对齐，
+     *       消除客户端独立计时器与服务端排期相位错位引起的局部刻跳变和周期性假脱锁。</li>
+     *   <li>当客户端计时器提前满刻但服务端距上次出刻尚在健康刻长内时，不强制阻塞 12 毫秒也不误判脱锁，
+     *       仅在服务端理论出刻前夕做一次至多 3 毫秒的极短微等待；若仍未出刻则跳过本帧冗余刻并把局部刻钳制在刻尾（0.9999）继续流畅渲染。</li>
+     *   <li>仅当服务端距上次出刻真实超过动态卡顿阈值（默认目标刻长 1.45 倍）时，才在允许脱锁模式下立刻脱锁放行。</li>
+     * </ul>
      */
-    public int adjustClientTickCount(int vanillaTicks, boolean isPaused, boolean isFrozen) {
-        SoloSyncConfig cfg = SoloSyncConfig.get();
-        synchronized (lock) {
-            if (!singleplayerSessionActive || !cfg.tickLockstep || !locked || isPaused || isFrozen) {
-                return vanillaTicks;
-            }
-            long pendingServerTicks = serverTickSeq - consumedServerTickSeq;
-            if (pendingServerTicks > 0L) {
-                // 服务端已经产出新一刻，立刻跟进消费 1 刻以维持严格 1:1 交替节奏
-                return 1;
-            }
-            if (vanillaTicks <= 0) {
-                return 0;
-            }
-        }
-        // 原版时间已到但服务端本刻尚未完成：在刻循环前先协调等待或脱锁，避免无意义空跑
-        ClientTickDecision decision = beforeClientTick(isPaused, isFrozen, true);
-        if (decision == ClientTickDecision.SKIP_AHEAD) {
-            return 0;
-        }
-        return decision == ClientTickDecision.PROCEED_LOCKSTEP ? 1 : vanillaTicks;
+    public ClientTickSchedule coordinateClientTick(int vanillaTicks, boolean isPaused, boolean isFrozen, long nowNanos) {
+        return coordinateClientTick(vanillaTicks, isPaused, isFrozen, nowNanos, true);
     }
 
-    /** 当前是否处于活跃的单人会话 */
+    /**
+     * 支持显式控制是否允许极短微等待的锁步调度入口（便于确定性单元测试覆盖边界场景）。
+     */
+    public ClientTickSchedule coordinateClientTick(int vanillaTicks, boolean isPaused, boolean isFrozen,
+                                                   long nowNanos, boolean allowWait) {
+        SoloSyncConfig cfg = SoloSyncConfig.get();
+        synchronized (lock) {
+            if (!singleplayerSessionActive || lanPublished || !cfg.tickLockstep || !locked || isPaused || isFrozen) {
+                return ClientTickSchedule.keep(vanillaTicks);
+            }
+
+            long pendingServerTicks = serverTickSeq - consumedServerTickSeq;
+            if (pendingServerTicks > 0L) {
+                if (pendingServerTicks > MAX_PENDING_BACKLOG) {
+                    consumedServerTickSeq = serverTickSeq - 1L;
+                }
+                return ClientTickSchedule.resetToZero();
+            }
+
+            if (vanillaTicks <= 0) {
+                return ClientTickSchedule.keep(0);
+            }
+
+            long stallThresholdNanos = (long) (targetTickNanos * LAG_INTERVAL_RATIO);
+            long sinceLastServerEnd = lastServerTickEndNanos >= 0L
+                    ? Math.max(0L, nowNanos - lastServerTickEndNanos)
+                    : 0L;
+
+            if (cfg.unlockOnServerLag && sinceLastServerEnd > stallThresholdNanos) {
+                locked = false;
+                stableSinceNanos = -1L;
+                microWaitedForServerSeq = -1L;
+                lock.notifyAll();
+                return ClientTickSchedule.keep(vanillaTicks);
+            }
+
+            long waitedNanos = 0L;
+            boolean tickImminent = lastServerTickEndNanos < 0L
+                    || sinceLastServerEnd >= Math.max(0L, targetTickNanos - IMMINENT_TICK_LEAD_NANOS);
+            boolean canMicroWait = allowWait
+                    && (!cfg.unlockOnServerLag || (tickImminent && microWaitedForServerSeq != serverTickSeq));
+            if (canMicroWait) {
+                if (cfg.unlockOnServerLag) {
+                    microWaitedForServerSeq = serverTickSeq;
+                }
+                long waitStart = System.nanoTime();
+                long waitBudget = cfg.unlockOnServerLag
+                        ? Math.min(Math.max(targetTickNanos / 12L, 1_000_000L), MAX_PHASE_MICRO_WAIT_NANOS)
+                        : Math.min(Math.max(targetTickNanos * 2L, 60_000_000L), MAX_CLIENT_WAIT_STRICT_NANOS);
+                long deadline = waitStart + waitBudget;
+                while (singleplayerSessionActive && !lanPublished && SoloSyncConfig.get().tickLockstep
+                        && locked && !paused && !frozen
+                        && serverTickSeq <= consumedServerTickSeq
+                        && !Thread.currentThread().isInterrupted()) {
+                    long remaining = deadline - System.nanoTime();
+                    if (remaining <= 0L) {
+                        break;
+                    }
+                    if (!waitNanos(remaining)) {
+                        break;
+                    }
+                }
+                waitedNanos = Math.max(0L, System.nanoTime() - waitStart);
+            }
+
+            if (!singleplayerSessionActive || lanPublished || !SoloSyncConfig.get().tickLockstep || !locked || paused || frozen) {
+                return ClientTickSchedule.keep(vanillaTicks);
+            }
+
+            if (serverTickSeq > consumedServerTickSeq) {
+                return ClientTickSchedule.resetToZero();
+            }
+
+            long effectiveSinceLastEnd = sinceLastServerEnd + waitedNanos;
+            if (cfg.unlockOnServerLag && effectiveSinceLastEnd > stallThresholdNanos) {
+                locked = false;
+                stableSinceNanos = -1L;
+                microWaitedForServerSeq = -1L;
+                lock.notifyAll();
+                return ClientTickSchedule.keep(vanillaTicks);
+            }
+            return ClientTickSchedule.holdAtEnd();
+        }
+    }
+
+    /**
+     * 仅返回锁步协调后客户端应执行刻次数的兼容入口。
+     */
+    public int adjustClientTickCount(int vanillaTicks, boolean isPaused, boolean isFrozen) {
+        return coordinateClientTick(vanillaTicks, isPaused, isFrozen, System.nanoTime(), true).tickCount;
+    }
+
+    /** 当前是否处于活跃的单人本地会话（未对局域网公开） */
     public boolean isSingleplayerSessionActive() {
-        return singleplayerSessionActive;
+        return singleplayerSessionActive && !lanPublished;
+    }
+
+    /** 当前内置服务端是否已对局域网公开 */
+    public boolean isLanPublished() {
+        return lanPublished;
     }
 
     /** 当前是否正处于稳定锁步状态 */
     public boolean isLocked() {
-        return singleplayerSessionActive && locked && !paused && !frozen && SoloSyncConfig.get().tickLockstep;
+        return singleplayerSessionActive && !lanPublished && locked && !paused && !frozen && SoloSyncConfig.get().tickLockstep;
     }
 
     /** 当前动态目标单刻纳秒数（已反映 /tick rate 指令变更） */

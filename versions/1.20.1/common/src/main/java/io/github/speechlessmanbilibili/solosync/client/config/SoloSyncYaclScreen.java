@@ -32,7 +32,7 @@ public final class SoloSyncYaclScreen {
     }
 
     public static Screen create(Screen parent, Runnable onSaved) {
-        SoloSyncConfig cfg = SoloSyncConfig.get();
+        SoloSyncConfig cfg = SoloSyncConfig.get().copy();
 
         ConfigCategory syncCat = ConfigCategory.createBuilder()
                 .name(tr("sync"))
@@ -82,6 +82,9 @@ public final class SoloSyncYaclScreen {
                 .option(boolOpt("fixRidingCameraLagAndBoatJitter", true, () -> cfg.fixRidingCameraLagAndBoatJitter, v -> cfg.fixRidingCameraLagAndBoatJitter = v))
                 .option(boolOpt("smoothInventoryEntityPreview", true, () -> cfg.smoothInventoryEntityPreview, v -> cfg.smoothInventoryEntityPreview = v))
                 .option(boolOpt("fixRapidInputPoseDoubleBounce", true, () -> cfg.fixRapidInputPoseDoubleBounce, v -> cfg.fixRapidInputPoseDoubleBounce = v))
+                .option(longOpt("localInputGuardWindowMs", SoloSyncConstants.DEFAULT_LOCAL_INPUT_GUARD_WINDOW_MS,
+                        SoloSyncConstants.MIN_LOCAL_INPUT_GUARD_WINDOW_MS, SoloSyncConstants.MAX_LOCAL_INPUT_GUARD_WINDOW_MS, 10L,
+                        () -> cfg.localInputGuardWindowMs, v -> cfg.localInputGuardWindowMs = v))
                 .option(boolOpt("fixMovingProjectileClientDeflection", true, () -> cfg.fixMovingProjectileClientDeflection, v -> cfg.fixMovingProjectileClientDeflection = v))
                 .option(boolOpt("smoothHoglinAndShulkerAnimations", true, () -> cfg.smoothHoglinAndShulkerAnimations, v -> cfg.smoothHoglinAndShulkerAnimations = v))
                 .option(boolOpt("smoothSquidMovement", true, () -> cfg.smoothSquidMovement, v -> cfg.smoothSquidMovement = v))
@@ -100,7 +103,7 @@ public final class SoloSyncYaclScreen {
                 .category(fixesCat)
                 .category(debugCat)
                 .save(() -> {
-                    cfg.sanitize();
+                    SoloSyncConfig.applyRuntimeValues(cfg);
                     onSaved.run();
                 })
                 .build()

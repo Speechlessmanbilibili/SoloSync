@@ -80,8 +80,7 @@ public abstract class EntitySpawnPhaseMixin {
             float headRot = packet.getYHeadRot();
             living.yHeadRot = headRot;
             living.yHeadRotO = headRot;
-            living.yBodyRot = yRot;
-            living.yBodyRotO = yRot;
+            living.yBodyRotO = living.yBodyRot;
         }
     }
 }

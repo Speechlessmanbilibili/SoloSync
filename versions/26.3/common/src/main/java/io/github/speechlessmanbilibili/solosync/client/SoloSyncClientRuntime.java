@@ -49,11 +49,13 @@ public final class SoloSyncClientRuntime {
     }
 
     /**
-     * 判断当前是否运行在纯本地单人内置服务端环境。
+     * 判断当前是否运行在纯本地单人内置服务端环境（未对局域网公开）。
      */
     public static boolean isLocalSingleplayer() {
         Minecraft mc = Minecraft.getInstance();
-        return mc.hasSingleplayerServer() && mc.getSingleplayerServer() != null;
+        return mc.hasSingleplayerServer()
+                && mc.getSingleplayerServer() != null
+                && !mc.getSingleplayerServer().isPublished();
     }
 
     /**
@@ -105,6 +107,9 @@ public final class SoloSyncClientRuntime {
     @SuppressWarnings("unchecked")
     public static List<SynchedEntityData.DataValue<?>> filterLocalPlayerEntityData(
             LocalPlayer localPlayer, List<SynchedEntityData.DataValue<?>> values) {
+        if (values == null || values.isEmpty()) {
+            return values;
+        }
         long now = Util.getMillis();
         LocalInputGuard guard = LocalInputGuard.getInstance();
         boolean shiftProtected = guard.isShiftProtected(now);
@@ -206,7 +211,9 @@ public final class SoloSyncClientRuntime {
             return;
         }
         String dimId = level.dimension().identifier().toString();
-        boolean sodiumLoaded = SoloSyncCommon.isModLoaded("sodium");
+        boolean sodiumLoaded = SoloSyncCommon.isModLoaded("sodium")
+                || SoloSyncCommon.isModLoaded("embeddium")
+                || SoloSyncCommon.isModLoaded("rubidium");
         long maxHoldMs = sodiumLoaded
                 ? Math.min(cfg.fallingBlockMaxHoldMs, SODIUM_FALLING_BLOCK_HOLD_MS)
                 : cfg.fallingBlockMaxHoldMs;
@@ -232,9 +239,12 @@ public final class SoloSyncClientRuntime {
             movingState.lightEngine = level.getLightEngine();
 
             poseStack.pushPose();
-            poseStack.translate(held.blockX - camX, held.blockY - camY, held.blockZ - camZ);
-            output.submitMovingBlock(poseStack, movingState, NO_OUTLINE_COLOR);
-            poseStack.popPose();
+            try {
+                poseStack.translate(held.blockX - camX, held.blockY - camY, held.blockZ - camZ);
+                output.submitMovingBlock(poseStack, movingState, NO_OUTLINE_COLOR);
+            } finally {
+                poseStack.popPose();
+            }
         }
     }
 

@@ -46,6 +46,7 @@ class SoloSyncCoreTest {
         String invalidJson = "{\n"
                 + "  \"lockstepRecoverySeconds\": -5.0,\n"
                 + "  \"fallingBlockMaxHoldMs\": 999999,\n"
+                + "  \"localInputGuardWindowMs\": 2000,\n"
                 + "  \"mobBodyEaseFactor\": 10.0,\n"
                 + "  \"ghastSwellStyle\": \"unknown_style\",\n"
                 + "  \"zeroTickEntitySync\": false\n"
@@ -55,9 +56,17 @@ class SoloSyncCoreTest {
         SoloSyncConfig reloaded = SoloSyncConfig.load(tempDir);
         assertFalse(reloaded.zeroTickEntitySync);
         assertEquals(0.5, reloaded.lockstepRecoverySeconds, 1e-6);
-        assertEquals(SoloSyncConstants.DEFAULT_FALLING_BLOCK_MAX_HOLD_MS, reloaded.fallingBlockMaxHoldMs);
+        assertEquals(2000L, reloaded.fallingBlockMaxHoldMs);
+        assertEquals(SoloSyncConstants.MAX_LOCAL_INPUT_GUARD_WINDOW_MS, reloaded.localInputGuardWindowMs);
         assertEquals(1.0f, reloaded.mobBodyEaseFactor, 1e-6f);
         assertEquals(SoloSyncConstants.GHAST_STYLE_CLASSIC_ENHANCED, reloaded.ghastSwellStyle);
+
+        // 验证草稿副本与全局单例隔离，取消修改不污染运行期配置
+        SoloSyncConfig draft = reloaded.copy();
+        draft.tickLockstep = false;
+        draft.localInputGuardWindowMs = 300L;
+        assertTrue(reloaded.tickLockstep);
+        assertEquals(SoloSyncConstants.MAX_LOCAL_INPUT_GUARD_WINDOW_MS, reloaded.localInputGuardWindowMs);
 
         // 配置文件损坏时应先备份 .broken 再安全回退默认值
         Files.write(file, "{broken-json".getBytes(StandardCharsets.UTF_8));
@@ -363,6 +372,92 @@ class SoloSyncCoreTest {
         // 超过 150ms 后不再屏蔽服务端权威标志
         assertFalse(guard.isShiftProtected(1300L));
         assertEquals((byte) 0x03, guard.maskServerSharedFlags((byte) 0x03, false, false, 1300L));
+
+        // 调高保护窗口至 300ms（适配高延迟多人服）后，220ms 处仍保持保护，超过 300ms 后释放
+        SoloSyncConfig highLatency = new SoloSyncConfig();
+        highLatency.localInputGuardWindowMs = 300L;
+        SoloSyncConfig.setForTesting(highLatency);
+        assertTrue(guard.isShiftProtected(1300L));
+        assertEquals((byte) 0x01, guard.maskServerSharedFlags((byte) 0x03, false, false, 1300L));
+        assertFalse(guard.isShiftProtected(1400L));
+
+        // 兼容负数或近零单调时钟（如部分虚拟化平台 System.nanoTime 为负的场景）
         guard.reset();
+        guard.recordLocalInput(false, false, -500L);
+        guard.recordLocalInput(true, false, -400L);
+        assertTrue(guard.isShiftProtected(-300L));
+        assertFalse(guard.isShiftProtected(-50L));
+        guard.reset();
+    }
+
+    @Test
+    void lockstepPhaseAlignmentPreventsFalseUnlockAndHandlesLanAndBacklog() {
+        SoloSyncConfig cfg = new SoloSyncConfig();
+        cfg.lockstepRecoverySeconds = 0.5;
+        SoloSyncConfig.setForTesting(cfg);
+
+        TickLockstepController controller = TickLockstepController.getInstance();
+        long tickNanos = SoloSyncConstants.DEFAULT_NANOS_PER_TICK;
+        long now = 2_000_000_000L;
+        controller.beginSingleplayerSession(now);
+        for (int i = 0; i < 15; i++) {
+            controller.beforeServerTick(now, tickNanos, false, false);
+            controller.afterServerTick(now + 4_000_000L, tickNanos, false);
+            controller.afterClientTick();
+            now += tickNanos;
+        }
+        assertTrue(controller.isLocked());
+
+        // 1. 服务端产出新刻时，即使原版 vanillaTicks 为 0，也应立即消费 1 刻并指令计时器归零对齐
+        long serverEnd = now + 4_000_000L;
+        controller.beforeServerTick(now, tickNanos, false, false);
+        controller.afterServerTick(serverEnd, tickNanos, false);
+        TickLockstepController.ClientTickSchedule consume =
+                controller.coordinateClientTick(0, false, false, serverEnd + 2_000_000L, false);
+        assertEquals(1, consume.tickCount);
+        assertEquals(TickLockstepController.TimerPhaseAction.RESET_TO_ZERO, consume.phaseAction);
+        controller.afterClientTick();
+
+        // 2. 客户端计时器提前满 1 刻（距上次服务端出刻仅 25ms，未到卡顿阈值），应钳制局部刻至刻尾且绝不误判脱锁
+        TickLockstepController.ClientTickSchedule early =
+                controller.coordinateClientTick(1, false, false, serverEnd + 25_000_000L, false);
+        assertEquals(0, early.tickCount);
+        assertEquals(TickLockstepController.TimerPhaseAction.HOLD_AT_END, early.phaseAction);
+        assertTrue(controller.isLocked(), "正常相位早到不应误判为服务端卡顿而脱锁");
+
+        // 3. 服务端真实卡死超过 1.45 倍目标刻长（>72.5ms），应立即脱锁并原样放行客户端
+        TickLockstepController.ClientTickSchedule stalled =
+                controller.coordinateClientTick(1, false, false, serverEnd + 80_000_000L, false);
+        assertEquals(1, stalled.tickCount);
+        assertEquals(TickLockstepController.TimerPhaseAction.KEEP, stalled.phaseAction);
+        assertFalse(controller.isLocked(), "服务端真实超时停滞应立刻脱锁");
+
+        // 4. 恢复稳定重新上锁后，测试客户端长时间停顿积压 >4 刻时的快进重同步
+        long resume = serverEnd + 100_000_000L;
+        for (int i = 0; i < 15; i++) {
+            controller.beforeServerTick(resume, tickNanos, false, false);
+            controller.afterServerTick(resume + 3_000_000L, tickNanos, false);
+            controller.afterClientTick();
+            resume += tickNanos;
+        }
+        assertTrue(controller.isLocked());
+        for (int i = 0; i < 6; i++) {
+            controller.beforeServerTick(resume, tickNanos, false, false);
+            controller.afterServerTick(resume + 3_000_000L, tickNanos, false);
+            resume += tickNanos;
+        }
+        TickLockstepController.ClientTickSchedule catchup =
+                controller.coordinateClientTick(0, false, false, resume, false);
+        assertEquals(1, catchup.tickCount);
+        assertEquals(TickLockstepController.TimerPhaseAction.RESET_TO_ZERO, catchup.phaseAction);
+        controller.afterClientTick();
+        assertEquals(controller.getServerTickSeq(), controller.getConsumedServerTickSeq(),
+                "积压超过上限时应快进对齐到最新服务端刻");
+
+        // 5. 开启局域网联机后应立即解除锁步且标记非纯单人会话
+        controller.setLanPublished(true, resume + 10_000_000L);
+        assertFalse(controller.isLocked());
+        assertFalse(controller.isSingleplayerSessionActive());
+        assertTrue(controller.isLanPublished());
     }
 }

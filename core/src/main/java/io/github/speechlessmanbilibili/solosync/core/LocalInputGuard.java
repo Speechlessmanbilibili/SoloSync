@@ -8,14 +8,16 @@ package io.github.speechlessmanbilibili.solosync.core;
  */
 public final class LocalInputGuard {
 
-    /** 主动切换输入键后屏蔽服务端滞后回写的保护时间窗（毫秒） */
-    public static final long INPUT_GRACE_WINDOW_MS = 150L;
+    /** 主动切换输入键后屏蔽服务端滞后回写的默认保护时间窗（毫秒） */
+    public static final long INPUT_GRACE_WINDOW_MS = SoloSyncConstants.DEFAULT_LOCAL_INPUT_GUARD_WINDOW_MS;
 
     private static final LocalInputGuard GLOBAL = new LocalInputGuard();
 
     private volatile boolean initialized = false;
     private volatile boolean lastShiftDown = false;
     private volatile boolean lastSprinting = false;
+    private volatile boolean hasShiftToggle = false;
+    private volatile boolean hasSprintToggle = false;
     private volatile long lastShiftToggleMillis = 0L;
     private volatile long lastSprintToggleMillis = 0L;
 
@@ -30,6 +32,8 @@ public final class LocalInputGuard {
         initialized = false;
         lastShiftDown = false;
         lastSprinting = false;
+        hasShiftToggle = false;
+        hasSprintToggle = false;
         lastShiftToggleMillis = 0L;
         lastSprintToggleMillis = 0L;
     }
@@ -46,22 +50,44 @@ public final class LocalInputGuard {
         }
         if (shiftDown != lastShiftDown) {
             lastShiftDown = shiftDown;
+            hasShiftToggle = true;
             lastShiftToggleMillis = nowMillis;
         }
         if (sprinting != lastSprinting) {
             lastSprinting = sprinting;
+            hasSprintToggle = true;
             lastSprintToggleMillis = nowMillis;
         }
     }
 
     /** 当前是否处于本地主动切换潜行键后的短暂防回写窗口内 */
     public boolean isShiftProtected(long nowMillis) {
-        return initialized && lastShiftToggleMillis > 0L && (nowMillis - lastShiftToggleMillis) <= INPUT_GRACE_WINDOW_MS;
+        return isWithinProtectionWindow(hasShiftToggle, lastShiftToggleMillis, nowMillis);
     }
 
     /** 当前是否处于本地主动切换疾跑键后的短暂防回写窗口内 */
     public boolean isSprintProtected(long nowMillis) {
-        return initialized && lastSprintToggleMillis > 0L && (nowMillis - lastSprintToggleMillis) <= INPUT_GRACE_WINDOW_MS;
+        return isWithinProtectionWindow(hasSprintToggle, lastSprintToggleMillis, nowMillis);
+    }
+
+    /**
+     * 获取当前生效的防回写保护时间窗（毫秒），动态读取配置以适配不同网络延迟环境。
+     */
+    public long getActiveWindowMs() {
+        long configured = SoloSyncConfig.get().localInputGuardWindowMs;
+        if (configured <= 0L) {
+            return INPUT_GRACE_WINDOW_MS;
+        }
+        return Math.max(SoloSyncConstants.MIN_LOCAL_INPUT_GUARD_WINDOW_MS,
+                Math.min(SoloSyncConstants.MAX_LOCAL_INPUT_GUARD_WINDOW_MS, configured));
+    }
+
+    private boolean isWithinProtectionWindow(boolean hasToggle, long lastToggleMillis, long nowMillis) {
+        if (!initialized || !hasToggle) {
+            return false;
+        }
+        long elapsed = nowMillis - lastToggleMillis;
+        return elapsed >= 0L && elapsed <= getActiveWindowMs();
     }
 
     /**

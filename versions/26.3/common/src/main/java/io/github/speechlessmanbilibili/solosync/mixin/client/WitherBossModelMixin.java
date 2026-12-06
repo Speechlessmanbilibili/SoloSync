@@ -14,6 +14,7 @@ import net.minecraft.util.Mth;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -40,6 +41,15 @@ public abstract class WitherBossModelMixin {
     @Shadow
     @Final
     private ModelPart tail;
+
+    /** 记录本模型实例构建时脊柱是否处于居中烘焙位置，避免配置热切换后尾部与脊柱脱节 */
+    @Unique
+    private boolean solosync$centeredGeometryBaked = false;
+
+    @Inject(method = "<init>", at = @At("TAIL"))
+    private void solosync$detectBakedGeometry(ModelPart root, CallbackInfo ci) {
+        this.solosync$centeredGeometryBaked = Math.abs(this.ribcage.x + 1.5F) < 0.01F;
+    }
 
     @Inject(method = "createBodyLayer", at = @At("HEAD"), cancellable = true)
     private static void solosync$createCenteredBodyLayer(CubeDeformation deformation, CallbackInfoReturnable<LayerDefinition> cir) {
@@ -94,14 +104,16 @@ public abstract class WitherBossModelMixin {
 
     @Inject(method = "setupAnim(Lnet/minecraft/client/renderer/entity/state/WitherRenderState;)V", at = @At("TAIL"))
     private void solosync$fixTailAndSideHeadIndices(WitherRenderState state, CallbackInfo ci) {
+        if (this.solosync$centeredGeometryBaked) {
+            this.tail.setPos(
+                    -1.5F,
+                    6.9F + Mth.cos(this.ribcage.xRot) * 10.0F,
+                    -0.5F + Mth.sin(this.ribcage.xRot) * 10.0F
+            );
+        }
         if (!SoloSyncConfig.get().fixWitherModelAndHeads) {
             return;
         }
-        this.tail.setPos(
-                -1.5F,
-                6.9F + Mth.cos(this.ribcage.xRot) * 10.0F,
-                -0.5F + Mth.sin(this.ribcage.xRot) * 10.0F
-        );
         this.leftHead.yRot = Mth.wrapDegrees(state.yHeadRots[0] - state.bodyRot) * ((float) Math.PI / 180.0F);
         this.leftHead.xRot = state.xHeadRots[0] * ((float) Math.PI / 180.0F);
         this.rightHead.yRot = Mth.wrapDegrees(state.yHeadRots[1] - state.bodyRot) * ((float) Math.PI / 180.0F);

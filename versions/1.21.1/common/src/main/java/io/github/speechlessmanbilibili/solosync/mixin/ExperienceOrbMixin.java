@@ -77,9 +77,12 @@ public abstract class ExperienceOrbMixin extends Entity {
             double stepY = (this.solosync$lerpY - this.getY()) / (double) this.solosync$lerpSteps;
             double stepZ = (this.solosync$lerpZ - this.getZ()) / (double) this.solosync$lerpSteps;
             this.solosync$lerpSteps--;
-            this.setPos(this.getX() + stepX, this.getY() + stepY, this.getZ() + stepZ);
-            // 将本地预测速度同步对齐至插值步长，防止下一刻本地物理把经验球拉偏回抽
-            this.setDeltaMovement(new Vec3(stepX, stepY, stepZ));
+            double newX = this.getX() + stepX;
+            double newY = this.getY() + stepY;
+            double newZ = this.getZ() + stepZ;
+            this.setPos(newX, newY, newZ);
+            // 将本地速度向量对齐至本刻实际总位移（含原版物理步进与纠偏步长），保留平滑动量而非把残差当整刻速度
+            this.setDeltaMovement(new Vec3(newX - this.xo, newY - this.yo, newZ - this.zo));
         }
     }
 }

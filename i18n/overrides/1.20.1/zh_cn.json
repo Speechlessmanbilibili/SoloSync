@@ -1,0 +1,3 @@
+{
+  "solosync.configuration.tickLockstep.tooltip": "在纯单人内置服务端稳定运行时，使服务端与客户端按 1 比 1 交替推进并同步对齐客户端计时器相位，消除拍频抖动，开启局域网时自动停用。"
+}

@@ -59,6 +59,7 @@ public final class SoloSyncForgeConfig {
     private static final ForgeConfigSpec.BooleanValue FIX_RIDING_CAMERA_LAG_AND_BOAT_JITTER;
     private static final ForgeConfigSpec.BooleanValue SMOOTH_INVENTORY_ENTITY_PREVIEW;
     private static final ForgeConfigSpec.BooleanValue FIX_RAPID_INPUT_POSE_DOUBLE_BOUNCE;
+    private static final ForgeConfigSpec.LongValue LOCAL_INPUT_GUARD_WINDOW_MS;
     private static final ForgeConfigSpec.BooleanValue FIX_MOVING_PROJECTILE_CLIENT_DEFLECTION;
     private static final ForgeConfigSpec.BooleanValue SMOOTH_HOGLIN_AND_SHULKER_ANIMATIONS;
     private static final ForgeConfigSpec.BooleanValue SMOOTH_SQUID_MOVEMENT;
@@ -127,6 +128,11 @@ public final class SoloSyncForgeConfig {
                 .define("smoothInventoryEntityPreview", true);
         FIX_RAPID_INPUT_POSE_DOUBLE_BOUNCE = builder.translation("solosync.configuration.fixRapidInputPoseDoubleBounce")
                 .define("fixRapidInputPoseDoubleBounce", true);
+        LOCAL_INPUT_GUARD_WINDOW_MS = builder.translation("solosync.configuration.localInputGuardWindowMs")
+                .defineInRange("localInputGuardWindowMs",
+                        SoloSyncConstants.DEFAULT_LOCAL_INPUT_GUARD_WINDOW_MS,
+                        SoloSyncConstants.MIN_LOCAL_INPUT_GUARD_WINDOW_MS,
+                        SoloSyncConstants.MAX_LOCAL_INPUT_GUARD_WINDOW_MS);
         FIX_MOVING_PROJECTILE_CLIENT_DEFLECTION = builder.translation("solosync.configuration.fixMovingProjectileClientDeflection")
                 .define("fixMovingProjectileClientDeflection", true);
         SMOOTH_HOGLIN_AND_SHULKER_ANIMATIONS = builder.translation("solosync.configuration.smoothHoglinAndShulkerAnimations")
@@ -179,6 +185,7 @@ public final class SoloSyncForgeConfig {
         cfg.fixRidingCameraLagAndBoatJitter = FIX_RIDING_CAMERA_LAG_AND_BOAT_JITTER.get();
         cfg.smoothInventoryEntityPreview = SMOOTH_INVENTORY_ENTITY_PREVIEW.get();
         cfg.fixRapidInputPoseDoubleBounce = FIX_RAPID_INPUT_POSE_DOUBLE_BOUNCE.get();
+        cfg.localInputGuardWindowMs = LOCAL_INPUT_GUARD_WINDOW_MS.get();
         cfg.fixMovingProjectileClientDeflection = FIX_MOVING_PROJECTILE_CLIENT_DEFLECTION.get();
         cfg.smoothHoglinAndShulkerAnimations = SMOOTH_HOGLIN_AND_SHULKER_ANIMATIONS.get();
         cfg.smoothSquidMovement = SMOOTH_SQUID_MOVEMENT.get();
@@ -224,6 +231,7 @@ public final class SoloSyncForgeConfig {
         FIX_RIDING_CAMERA_LAG_AND_BOAT_JITTER.set(cfg.fixRidingCameraLagAndBoatJitter);
         SMOOTH_INVENTORY_ENTITY_PREVIEW.set(cfg.smoothInventoryEntityPreview);
         FIX_RAPID_INPUT_POSE_DOUBLE_BOUNCE.set(cfg.fixRapidInputPoseDoubleBounce);
+        LOCAL_INPUT_GUARD_WINDOW_MS.set(cfg.localInputGuardWindowMs);
         FIX_MOVING_PROJECTILE_CLIENT_DEFLECTION.set(cfg.fixMovingProjectileClientDeflection);
         SMOOTH_HOGLIN_AND_SHULKER_ANIMATIONS.set(cfg.smoothHoglinAndShulkerAnimations);
         SMOOTH_SQUID_MOVEMENT.set(cfg.smoothSquidMovement);

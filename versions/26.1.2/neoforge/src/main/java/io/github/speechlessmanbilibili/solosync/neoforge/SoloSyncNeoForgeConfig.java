@@ -62,6 +62,7 @@ public final class SoloSyncNeoForgeConfig {
     private static final ModConfigSpec.BooleanValue FIX_RIDING_CAMERA_LAG_AND_BOAT_JITTER;
     private static final ModConfigSpec.BooleanValue SMOOTH_INVENTORY_ENTITY_PREVIEW;
     private static final ModConfigSpec.BooleanValue FIX_RAPID_INPUT_POSE_DOUBLE_BOUNCE;
+    private static final ModConfigSpec.LongValue LOCAL_INPUT_GUARD_WINDOW_MS;
     private static final ModConfigSpec.BooleanValue FIX_MOVING_PROJECTILE_CLIENT_DEFLECTION;
     private static final ModConfigSpec.BooleanValue SMOOTH_HOGLIN_AND_SHULKER_ANIMATIONS;
 
@@ -127,6 +128,11 @@ public final class SoloSyncNeoForgeConfig {
                 .define("smoothInventoryEntityPreview", true);
         FIX_RAPID_INPUT_POSE_DOUBLE_BOUNCE = builder.translation("solosync.configuration.fixRapidInputPoseDoubleBounce")
                 .define("fixRapidInputPoseDoubleBounce", true);
+        LOCAL_INPUT_GUARD_WINDOW_MS = builder.translation("solosync.configuration.localInputGuardWindowMs")
+                .defineInRange("localInputGuardWindowMs",
+                        SoloSyncConstants.DEFAULT_LOCAL_INPUT_GUARD_WINDOW_MS,
+                        SoloSyncConstants.MIN_LOCAL_INPUT_GUARD_WINDOW_MS,
+                        SoloSyncConstants.MAX_LOCAL_INPUT_GUARD_WINDOW_MS);
         FIX_MOVING_PROJECTILE_CLIENT_DEFLECTION = builder.translation("solosync.configuration.fixMovingProjectileClientDeflection")
                 .define("fixMovingProjectileClientDeflection", true);
         SMOOTH_HOGLIN_AND_SHULKER_ANIMATIONS = builder.translation("solosync.configuration.smoothHoglinAndShulkerAnimations")
@@ -176,6 +182,7 @@ public final class SoloSyncNeoForgeConfig {
         cfg.fixRidingCameraLagAndBoatJitter = FIX_RIDING_CAMERA_LAG_AND_BOAT_JITTER.get();
         cfg.smoothInventoryEntityPreview = SMOOTH_INVENTORY_ENTITY_PREVIEW.get();
         cfg.fixRapidInputPoseDoubleBounce = FIX_RAPID_INPUT_POSE_DOUBLE_BOUNCE.get();
+        cfg.localInputGuardWindowMs = LOCAL_INPUT_GUARD_WINDOW_MS.get();
         cfg.fixMovingProjectileClientDeflection = FIX_MOVING_PROJECTILE_CLIENT_DEFLECTION.get();
         cfg.smoothHoglinAndShulkerAnimations = SMOOTH_HOGLIN_AND_SHULKER_ANIMATIONS.get();
 

@@ -31,8 +31,9 @@ public final class SoloSyncFallbackConfigScreen extends Screen {
 
     private static final List<Double> RECOVERY_PRESETS = Arrays.asList(0.5, 1.0, 2.0, 3.0, 5.0, 10.0, 15.0, 30.0);
     private static final List<Long> HOLD_MS_PRESETS = Arrays.asList(50L, 100L, 150L, 250L, 400L, 750L, 1000L, 2000L);
-    private static final List<Float> BODY_EASE_PRESETS = Arrays.asList(0.10f, 0.15f, 0.20f, 0.25f, 0.35f, 0.50f, 0.75f, 1.00f);
-    private static final List<Float> YAW_FOLLOW_PRESETS = Arrays.asList(0.05f, 0.08f, 0.12f, 0.18f, 0.25f, 0.35f, 0.50f);
+    private static final List<Long> INPUT_GUARD_MS_PRESETS = Arrays.asList(50L, 100L, 150L, 200L, 250L, 350L, 450L, 600L);
+    private static final List<Float> BODY_EASE_PRESETS = Arrays.asList(0.05f, 0.10f, 0.15f, 0.20f, 0.25f, 0.35f, 0.50f, 0.75f, 1.00f);
+    private static final List<Float> YAW_FOLLOW_PRESETS = Arrays.asList(0.02f, 0.05f, 0.08f, 0.12f, 0.18f, 0.25f, 0.35f, 0.50f);
     private static final List<Float> SLOW_ZONE_PRESETS = Arrays.asList(5.0f, 10.0f, 15.0f, 20.0f, 30.0f, 45.0f, 60.0f, 90.0f);
     private static final List<String> GHAST_STYLES = Arrays.asList(
             SoloSyncConstants.GHAST_STYLE_CLASSIC_ENHANCED,
@@ -42,6 +43,7 @@ public final class SoloSyncFallbackConfigScreen extends Screen {
     private final Screen parent;
     private final Runnable onSaved;
     private final List<EntryFactory> entries = new ArrayList<>();
+    private SoloSyncConfig draft;
     private int page = 0;
 
     @FunctionalInterface
@@ -53,11 +55,12 @@ public final class SoloSyncFallbackConfigScreen extends Screen {
         super(new TranslationTextComponent("solosync.configuration.title"));
         this.parent = parent;
         this.onSaved = onSaved;
+        this.draft = SoloSyncConfig.get().copy();
         this.registerEntries();
     }
 
     private void registerEntries() {
-        SoloSyncConfig cfg = SoloSyncConfig.get();
+        SoloSyncConfig cfg = this.draft;
         addBool("tickLockstep", () -> cfg.tickLockstep, v -> cfg.tickLockstep = v);
         addBool("unlockOnServerLag", () -> cfg.unlockOnServerLag, v -> cfg.unlockOnServerLag = v);
         addCycle("lockstepRecoverySeconds", RECOVERY_PRESETS, () -> nearest(RECOVERY_PRESETS, cfg.lockstepRecoverySeconds),
@@ -92,6 +95,8 @@ public final class SoloSyncFallbackConfigScreen extends Screen {
         addBool("fixRidingCameraLagAndBoatJitter", () -> cfg.fixRidingCameraLagAndBoatJitter, v -> cfg.fixRidingCameraLagAndBoatJitter = v);
         addBool("smoothInventoryEntityPreview", () -> cfg.smoothInventoryEntityPreview, v -> cfg.smoothInventoryEntityPreview = v);
         addBool("fixRapidInputPoseDoubleBounce", () -> cfg.fixRapidInputPoseDoubleBounce, v -> cfg.fixRapidInputPoseDoubleBounce = v);
+        addCycle("localInputGuardWindowMs", INPUT_GUARD_MS_PRESETS, () -> nearestLong(INPUT_GUARD_MS_PRESETS, cfg.localInputGuardWindowMs),
+                v -> cfg.localInputGuardWindowMs = v, v -> new StringTextComponent(v + "ms"));
         addBool("fixMovingProjectileClientDeflection", () -> cfg.fixMovingProjectileClientDeflection, v -> cfg.fixMovingProjectileClientDeflection = v);
         addBool("smoothHoglinAndShulkerAnimations", () -> cfg.smoothHoglinAndShulkerAnimations, v -> cfg.smoothHoglinAndShulkerAnimations = v);
         addBool("smoothSquidMovement", () -> cfg.smoothSquidMovement, v -> cfg.smoothSquidMovement = v);
@@ -158,7 +163,8 @@ public final class SoloSyncFallbackConfigScreen extends Screen {
         }
 
         int footerY = this.height - 28;
-        Button prevBtn = new Button(this.width / 2 - 154, footerY, 24, 20, new StringTextComponent("<"), b -> {
+        int centerX = this.width / 2;
+        Button prevBtn = new Button(centerX - 158, footerY, 22, 20, new StringTextComponent("<"), b -> {
             if (page > 0) {
                 page--;
                 this.rebuildPage();
@@ -167,7 +173,7 @@ public final class SoloSyncFallbackConfigScreen extends Screen {
         prevBtn.active = page > 0;
         this.addButton(prevBtn);
 
-        Button nextBtn = new Button(this.width / 2 - 126, footerY, 24, 20, new StringTextComponent(">"), b -> {
+        Button nextBtn = new Button(centerX - 132, footerY, 22, 20, new StringTextComponent(">"), b -> {
             if (page + 1 < totalPages) {
                 page++;
                 this.rebuildPage();
@@ -176,17 +182,20 @@ public final class SoloSyncFallbackConfigScreen extends Screen {
         nextBtn.active = page + 1 < totalPages;
         this.addButton(nextBtn);
 
-        this.addButton(new Button(this.width / 2 - 96, footerY, 92, 20,
+        this.addButton(new Button(centerX - 104, footerY, 82, 20,
                 new TranslationTextComponent("solosync.configuration.button.reset"), b -> {
-            SoloSyncConfig.applyRuntimeValues(new SoloSyncConfig());
+            this.draft = new SoloSyncConfig();
             this.entries.clear();
             this.registerEntries();
             this.rebuildPage();
         }));
 
-        this.addButton(new Button(this.width / 2 + 4, footerY, 150, 20,
+        this.addButton(new Button(centerX - 18, footerY, 68, 20,
+                new TranslationTextComponent("solosync.configuration.button.cancel"), b -> this.onClose()));
+
+        this.addButton(new Button(centerX + 54, footerY, 104, 20,
                 new TranslationTextComponent("solosync.configuration.button.save"), b -> {
-            SoloSyncConfig.get().sanitize();
+            SoloSyncConfig.applyRuntimeValues(this.draft);
             this.onSaved.run();
             this.onClose();
         }));

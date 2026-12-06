@@ -1,0 +1,4 @@
+{
+  "solosync.configuration.mobAnimation.tooltip": "Smooth mob body and head easing, plus Ghast and Wither animation refinements.",
+  "solosync.configuration.vanillaFixes.tooltip": "Fixes for knockback delay, 26.3 step interpolation stutter, rapid input bounce, inventory 3D previews, and Hoglin/Shulker animations."
+}

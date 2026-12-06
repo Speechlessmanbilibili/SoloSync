@@ -44,15 +44,37 @@ public final class SoloSyncClientRuntime {
 
     private static final FallingBlockHoldTracker<BlockState> FALLING_BLOCK_TRACKER = new FallingBlockHoldTracker<>();
 
+    /** 当前渲染线程中物品栏 3D 实体预览绘制的嵌套深度，支持异常安全与重入 */
+    private static int inventoryEntityRenderDepth = 0;
+
     private SoloSyncClientRuntime() {
     }
 
+    /** 查询当前是否正处于物品栏 3D 实体预览渲染流程内 */
+    public static boolean isRenderingInventoryEntity() {
+        return inventoryEntityRenderDepth > 0;
+    }
+
+    /** 标记进入物品栏 3D 实体预览渲染，需与 {@link #endInventoryEntityRender()} 成对调用 */
+    public static void beginInventoryEntityRender() {
+        inventoryEntityRenderDepth++;
+    }
+
+    /** 标记退出物品栏 3D 实体预览渲染 */
+    public static void endInventoryEntityRender() {
+        if (inventoryEntityRenderDepth > 0) {
+            inventoryEntityRenderDepth--;
+        }
+    }
+
     /**
-     * 判断当前是否运行在纯本地单人内置服务端环境。
+     * 判断当前是否运行在纯本地单人内置服务端环境（未对局域网公开）。
      */
     public static boolean isLocalSingleplayer() {
         Minecraft mc = Minecraft.getInstance();
-        return mc.hasSingleplayerServer() && mc.getSingleplayerServer() != null;
+        return mc.hasSingleplayerServer()
+                && mc.getSingleplayerServer() != null
+                && !mc.getSingleplayerServer().isPublished();
     }
 
     /**
@@ -91,6 +113,7 @@ public final class SoloSyncClientRuntime {
      * 退出世界或切换客户端世界时统一清理全部客户端瞬态状态。
      */
     public static void onClientLevelCleared() {
+        inventoryEntityRenderDepth = 0;
         FALLING_BLOCK_TRACKER.clearAll();
         LocalInputGuard.getInstance().reset();
         TickLockstepController.getInstance().endSingleplayerSession();
@@ -103,6 +126,9 @@ public final class SoloSyncClientRuntime {
     @SuppressWarnings("unchecked")
     public static List<SynchedEntityData.DataValue<?>> filterLocalPlayerEntityData(
             LocalPlayer localPlayer, List<SynchedEntityData.DataValue<?>> values) {
+        if (values == null || values.isEmpty()) {
+            return values;
+        }
         long now = Util.getMillis();
         LocalInputGuard guard = LocalInputGuard.getInstance();
         boolean shiftProtected = guard.isShiftProtected(now);
@@ -204,7 +230,9 @@ public final class SoloSyncClientRuntime {
             return;
         }
         String dimId = level.dimension().location().toString();
-        boolean sodiumLoaded = SoloSyncCommon.isModLoaded("sodium") || SoloSyncCommon.isModLoaded("embeddium");
+        boolean sodiumLoaded = SoloSyncCommon.isModLoaded("sodium")
+                || SoloSyncCommon.isModLoaded("embeddium")
+                || SoloSyncCommon.isModLoaded("rubidium");
         long maxHoldMs = sodiumLoaded
                 ? Math.min(cfg.fallingBlockMaxHoldMs, SODIUM_FALLING_BLOCK_HOLD_MS)
                 : cfg.fallingBlockMaxHoldMs;
@@ -223,20 +251,23 @@ public final class SoloSyncClientRuntime {
                 continue;
             }
             poseStack.pushPose();
-            poseStack.translate(held.blockX - camX, held.blockY - camY, held.blockZ - camZ);
-            dispatcher.getModelRenderer().tesselateBlock(
-                    level,
-                    dispatcher.getBlockModel(held.blockState),
-                    held.blockState,
-                    pos,
-                    poseStack,
-                    bufferSource.getBuffer(ItemBlockRenderTypes.getMovingBlockRenderType(held.blockState)),
-                    false,
-                    RandomSource.create(),
-                    held.blockState.getSeed(pos),
-                    OverlayTexture.NO_OVERLAY
-            );
-            poseStack.popPose();
+            try {
+                poseStack.translate(held.blockX - camX, held.blockY - camY, held.blockZ - camZ);
+                dispatcher.getModelRenderer().tesselateBlock(
+                        level,
+                        dispatcher.getBlockModel(held.blockState),
+                        held.blockState,
+                        pos,
+                        poseStack,
+                        bufferSource.getBuffer(ItemBlockRenderTypes.getMovingBlockRenderType(held.blockState)),
+                        false,
+                        RandomSource.create(),
+                        held.blockState.getSeed(pos),
+                        OverlayTexture.NO_OVERLAY
+                );
+            } finally {
+                poseStack.popPose();
+            }
         }
     }
 

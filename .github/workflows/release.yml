@@ -1,0 +1,228 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Target release tag (e.g. v1.0.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify-core:
+    name: Verify Core, i18n & Version
+    runs-on: ubuntu-latest
+    outputs:
+      release_tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag and verify version consistency
+        id: resolve
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+            if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
+              echo "Invalid release tag format: $TAG (expected vX.Y.Z)" >&2
+              exit 1
+            fi
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          EXPECTED_VER="${TAG#v}"
+          for props in versions/*/gradle.properties; do
+            ACTUAL_VER=$(grep -E '^mod_version=' "$props" | cut -d= -f2 | tr -d '\r')
+            if [ "$ACTUAL_VER" != "$EXPECTED_VER" ]; then
+              echo "Version mismatch in $props: expected $EXPECTED_VER, got $ACTUAL_VER" >&2
+              exit 1
+            fi
+          done
+          echo "All version modules match release tag ${TAG} (${EXPECTED_VER})."
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run core unit tests and i18n drift check
+        working-directory: core
+        run: ./gradlew check --no-daemon --stacktrace
+
+  build-jars:
+    name: Build Release MC ${{ matrix.mc }}
+    needs: verify-core
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - mc: '1.12.2'
+            java: '21'
+            needs_java8: true
+            tasks: ':forge:build'
+            expected_jars: 1
+          - mc: '1.16.5'
+            java: '21'
+            needs_java8: true
+            tasks: ':fabric:build :forge:build'
+            expected_jars: 2
+          - mc: '1.20.1'
+            java: '17'
+            needs_java8: false
+            tasks: ':fabric:build :forge:build'
+            expected_jars: 2
+          - mc: '1.21.1'
+            java: '21'
+            needs_java8: false
+            tasks: ':fabric:build :neoforge:build'
+            expected_jars: 2
+          - mc: '26.1.2'
+            java: '25'
+            needs_java8: false
+            tasks: ':fabric:build :neoforge:build'
+            expected_jars: 2
+          - mc: '26.3'
+            java: '25'
+            needs_java8: false
+            tasks: ':fabric:build :neoforge:build'
+            expected_jars: 2
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 8 toolchain
+        if: ${{ matrix.needs_java8 }}
+        id: java8
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '8'
+
+      - name: Set up Java ${{ matrix.java }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: ${{ matrix.java }}
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Minecraft ${{ matrix.mc }} release JARs
+        working-directory: versions/${{ matrix.mc }}
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ matrix.needs_java8 }}" = "true" ]; then
+            EXTRA_ARGS="-Porg.gradle.java.installations.paths=${{ steps.java8.outputs.path }} -Porg.gradle.java.installations.auto-download=false"
+          fi
+          ./gradlew ${{ matrix.tasks }} $EXTRA_ARGS --no-daemon --stacktrace
+
+      - name: Stage release JARs
+        shell: bash
+        run: |
+          mkdir -p dist-release
+          shopt -s nullglob
+          for jar in versions/${{ matrix.mc }}/*/build/libs/solosync-${{ matrix.mc }}-*-*.jar; do
+            case "$jar" in
+              *-sources.jar|*-dev.jar|*-dev-shadow.jar) continue ;;
+            esac
+            cp "$jar" dist-release/
+          done
+          COUNT=$(find dist-release -maxdepth 1 -name '*.jar' | wc -l)
+          if [ "$COUNT" -ne "${{ matrix.expected_jars }}" ]; then
+            echo "Expected ${{ matrix.expected_jars }} JAR(s) for ${{ matrix.mc }}, found $COUNT" >&2
+            exit 1
+          fi
+
+      - name: Upload release JARs
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.mc }}
+          path: dist-release/*.jar
+          retention-days: 1
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs:
+      - verify-core
+      - build-jars
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download all release JARs
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          pattern: release-*
+          merge-multiple: true
+
+      - name: Attest build provenance for release JARs
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'release-assets/*.jar'
+
+      - name: Verify asset count and compute SHA-256 checksums
+        shell: bash
+        run: |
+          cd release-assets
+          COUNT=$(find . -maxdepth 1 -name '*.jar' | wc -l)
+          if [ "$COUNT" -ne 11 ]; then
+            echo "Expected 11 release JARs in total, found $COUNT" >&2
+            ls -la
+            exit 1
+          fi
+          sha256sum solosync-*.jar | sort -k2 > SHA256SUMS.txt
+          {
+            echo "## SoloSync ${{ needs.verify-core.outputs.release_tag }}"
+            echo ""
+            echo "### Verification"
+            echo ""
+            echo "Verify any official JAR against GitHub Build Provenance Attestation:"
+            echo ""
+            echo '```bash'
+            echo 'gh attestation verify solosync-*.jar --repo Speechlessmanbilibili/SoloSync'
+            echo '```'
+            echo ""
+            echo "### SHA-256 Checksums"
+            echo ""
+            echo "| File | SHA-256 |"
+            echo "| --- | --- |"
+            while read -r hash file; do
+              echo "| \`${file}\` | \`${hash}\` |"
+            done < SHA256SUMS.txt
+          } > ../release-notes.md
+          cat ../release-notes.md
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.verify-core.outputs.release_tag }}
+        run: |
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" --repo "$GH_REPO" release-assets/*.jar release-assets/SHA256SUMS.txt --clobber
+            gh release edit "$TAG" --repo "$GH_REPO" --title "SoloSync ${TAG}" --notes-file release-notes.md
+          else
+            gh release create "$TAG" --repo "$GH_REPO" \
+              release-assets/*.jar release-assets/SHA256SUMS.txt \
+              --title "SoloSync ${TAG}" \
+              --notes-file release-notes.md \
+              --generate-notes
+          fi

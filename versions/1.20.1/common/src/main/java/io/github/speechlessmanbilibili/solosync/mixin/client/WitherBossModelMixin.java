@@ -16,6 +16,7 @@ import net.minecraft.world.entity.boss.wither.WitherBoss;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -42,6 +43,15 @@ public abstract class WitherBossModelMixin<T extends WitherBoss> {
     @Shadow
     @Final
     private ModelPart tail;
+
+    /** 记录本模型实例构建时脊柱是否处于居中烘焙位置，避免配置热切换后尾部与脊柱脱节 */
+    @Unique
+    private boolean solosync$centeredGeometryBaked = false;
+
+    @Inject(method = "<init>", at = @At("TAIL"))
+    private void solosync$detectBakedGeometry(ModelPart root, CallbackInfo ci) {
+        this.solosync$centeredGeometryBaked = Math.abs(this.ribcage.x + 1.5F) < 0.01F;
+    }
 
     @Inject(method = "createBodyLayer", at = @At("HEAD"), cancellable = true)
     private static void solosync$createCenteredBodyLayer(CubeDeformation deformation, CallbackInfoReturnable<LayerDefinition> cir) {
@@ -97,7 +107,7 @@ public abstract class WitherBossModelMixin<T extends WitherBoss> {
     @Inject(method = "setupAnim(Lnet/minecraft/world/entity/boss/wither/WitherBoss;FFFFF)V", at = @At("TAIL"))
     private void solosync$alignTailCenter(T entity, float limbSwing, float limbSwingAmount, float ageInTicks,
                                           float netHeadYaw, float headPitch, CallbackInfo ci) {
-        if (!SoloSyncConfig.get().fixWitherModelAndHeads) {
+        if (!this.solosync$centeredGeometryBaked) {
             return;
         }
         this.tail.setPos(

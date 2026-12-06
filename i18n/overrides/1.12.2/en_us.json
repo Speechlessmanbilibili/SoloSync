@@ -1,0 +1,8 @@
+{
+  "solosync.configuration.tickLockstep.tooltip": "Alternates integrated server and client ticks 1:1 with client timer phase alignment to eliminate beat jitter; auto-disables when opened to LAN.",
+  "solosync.configuration.interpolateSlimeSquish.tooltip": "Fixes the reversed prevSquishFactor update order so Slime squish animates smoothly.",
+  "solosync.configuration.fixRidingCameraLagAndBoatJitter.tooltip": "Eliminates boat turning stutter and restores smooth third-person player head inertia while boating (MC-122731 & MC-258579).",
+  "solosync.configuration.smoothHoglinAndShulkerAnimations": "Smooth Shulker Animations",
+  "solosync.configuration.smoothHoglinAndShulkerAnimations.tooltip": "Adds smooth frame interpolation to Shulker head turns (MC-201952).",
+  "solosync.configuration.smoothSquidMovement.tooltip": "Restores smooth squid turning on the client when velocity vectors are not synced (MC-225422)."
+}

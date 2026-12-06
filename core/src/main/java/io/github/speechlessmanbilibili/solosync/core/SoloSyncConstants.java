@@ -12,6 +12,9 @@ public final class SoloSyncConstants {
     /** 模组对外显示名称 */
     public static final String MOD_NAME = "SoloSync";
 
+    /** 模组当前语义化版本号 */
+    public static final String MOD_VERSION = "1.0.1";
+
     /** 默认配置文件名 */
     public static final String CONFIG_FILE_NAME = "solosync.json";
 
@@ -26,6 +29,15 @@ public final class SoloSyncConstants {
 
     /** 下落方块等待区块网格刷新的默认安全兜底毫秒数，防止极端情况下实体残留 */
     public static final long DEFAULT_FALLING_BLOCK_MAX_HOLD_MS = 250L;
+
+    /** 轻点潜行与疾跑防滞后回写保护时间窗默认值（毫秒） */
+    public static final long DEFAULT_LOCAL_INPUT_GUARD_WINDOW_MS = 150L;
+
+    /** 轻点潜行与疾跑防滞后回写保护时间窗下限（毫秒） */
+    public static final long MIN_LOCAL_INPUT_GUARD_WINDOW_MS = 50L;
+
+    /** 轻点潜行与疾跑防滞后回写保护时间窗上限（毫秒），兼顾高延迟多人服务器 */
+    public static final long MAX_LOCAL_INPUT_GUARD_WINDOW_MS = 600L;
 
     /** 恶魂蓄力膨胀动画经典增强样式标识 */
     public static final String GHAST_STYLE_CLASSIC_ENHANCED = "classic_enhanced";

@@ -52,9 +52,12 @@ public abstract class ServerEntityMixin {
             )
     )
     private boolean solosync$shouldSyncThisTick(UpdateInterval interval, int currentTickCount) {
+        if (interval == UpdateInterval.NEVER) {
+            return false;
+        }
         SoloSyncConfig cfg = SoloSyncConfig.get();
         MinecraftServer server = this.level.getServer();
-        if (cfg.syncEntityPositionsEveryTick && server.isSingleplayer()) {
+        if (cfg.syncEntityPositionsEveryTick && server.isSingleplayer() && !server.isPublished()) {
             return true;
         }
         if (cfg.fixKnockbackSyncDelay && this.solosync$impulseFollowUpTicks > 0) {

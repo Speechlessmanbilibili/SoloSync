@@ -46,7 +46,7 @@ public final class SoloSyncConfig {
     /** 是否修复实体与 AI 弹射物生成时的相位偏移与首刻回弹 */
     public boolean fixEntitySpawnPhase = true;
 
-    /** 是否等待对应区块网格上传后再隐藏着陆后的下落方块实体（兼容 Sodium 与 Embeddium） */
+    /** 是否等待对应区块网格上传后再隐藏着陆后的下落方块实体（第三方区块渲染器下自动切换为短时安全留影兜底） */
     public boolean smoothFallingBlockLanding = true;
 
     /** 下落方块挂起渲染的安全兜底最大等待毫秒数 */
@@ -108,6 +108,9 @@ public final class SoloSyncConfig {
 
     /** 是否修复轻点潜行、疾跑等输入键后因服务端滞后回写导致的视角与 FOV 二次弹跳（MC-248973，全版本生效） */
     public boolean fixRapidInputPoseDoubleBounce = true;
+
+    /** 轻点潜行与疾跑后屏蔽服务端滞后回写的保护时间窗（毫秒，范围 50～600，高延迟多人服可适当调大） */
+    public long localInputGuardWindowMs = SoloSyncConstants.DEFAULT_LOCAL_INPUT_GUARD_WINDOW_MS;
 
     /** 是否修复高速移动射箭与攻击移动生物时的客户端弹射物误撞反弹与瞬移纠偏（MC-280250 与 MC-302221，适用于 1.12.2 至 26.1.2） */
     public boolean fixMovingProjectileClientDeflection = true;
@@ -218,6 +221,48 @@ public final class SoloSyncConfig {
     }
 
     /**
+     * 复制当前配置对象的完整字段快照，供游戏内配置界面作为草稿编辑，取消时不污染运行期单例。
+     */
+    public SoloSyncConfig copy() {
+        SoloSyncConfig clone = new SoloSyncConfig();
+        clone.tickLockstep = this.tickLockstep;
+        clone.unlockOnServerLag = this.unlockOnServerLag;
+        clone.lockstepRecoverySeconds = this.lockstepRecoverySeconds;
+        clone.syncEntityPositionsEveryTick = this.syncEntityPositionsEveryTick;
+        clone.zeroTickEntitySync = this.zeroTickEntitySync;
+        clone.vehicleZeroExtraLerp = this.vehicleZeroExtraLerp;
+        clone.fixEntitySpawnPhase = this.fixEntitySpawnPhase;
+        clone.smoothFallingBlockLanding = this.smoothFallingBlockLanding;
+        clone.fallingBlockMaxHoldMs = this.fallingBlockMaxHoldMs;
+        clone.smoothMobBodyRotation = this.smoothMobBodyRotation;
+        clone.mobBodyEaseFactor = this.mobBodyEaseFactor;
+        clone.mobYawFollowsBody = this.mobYawFollowsBody;
+        clone.mobYawFollowBodyFactor = this.mobYawFollowBodyFactor;
+        clone.smoothMobHeadRotation = this.smoothMobHeadRotation;
+        clone.mobHeadSlowZoneDegrees = this.mobHeadSlowZoneDegrees;
+        clone.recomputePartialTickAfterClientTick = this.recomputePartialTickAfterClientTick;
+        clone.ghastChargeSwellAnimation = this.ghastChargeSwellAnimation;
+        clone.ghastSwellStyle = this.ghastSwellStyle;
+        clone.ghastFireballMouthSpawn = this.ghastFireballMouthSpawn;
+        clone.fixWitherFarTargetYawJitter = this.fixWitherFarTargetYawJitter;
+        clone.fixWitherModelAndHeads = this.fixWitherModelAndHeads;
+        clone.interpolateSlimeSquish = this.interpolateSlimeSquish;
+        clone.renderServerHitboxes = this.renderServerHitboxes;
+        clone.fixKnockbackSyncDelay = this.fixKnockbackSyncDelay;
+        clone.fixRidingCameraLagAndBoatJitter = this.fixRidingCameraLagAndBoatJitter;
+        clone.fix263StepInterpolationStutter = this.fix263StepInterpolationStutter;
+        clone.smoothInventoryEntityPreview = this.smoothInventoryEntityPreview;
+        clone.fixRapidInputPoseDoubleBounce = this.fixRapidInputPoseDoubleBounce;
+        clone.localInputGuardWindowMs = this.localInputGuardWindowMs;
+        clone.fixMovingProjectileClientDeflection = this.fixMovingProjectileClientDeflection;
+        clone.fixScreenRenderPartialTick = this.fixScreenRenderPartialTick;
+        clone.smoothHoglinAndShulkerAnimations = this.smoothHoglinAndShulkerAnimations;
+        clone.fixExperienceOrbJitter = this.fixExperienceOrbJitter;
+        clone.smoothSquidMovement = this.smoothSquidMovement;
+        return clone;
+    }
+
+    /**
      * 校验并规范所有数值区间与枚举字符串，防止手工改坏配置引发异常。
      */
     public void sanitize() {
@@ -227,7 +272,17 @@ public final class SoloSyncConfig {
         lockstepRecoverySeconds = Math.max(0.5, Math.min(30.0, lockstepRecoverySeconds));
 
         if (fallingBlockMaxHoldMs < 50L || fallingBlockMaxHoldMs > 2000L) {
-            fallingBlockMaxHoldMs = SoloSyncConstants.DEFAULT_FALLING_BLOCK_MAX_HOLD_MS;
+            fallingBlockMaxHoldMs = fallingBlockMaxHoldMs <= 0L
+                    ? SoloSyncConstants.DEFAULT_FALLING_BLOCK_MAX_HOLD_MS
+                    : Math.max(50L, Math.min(2000L, fallingBlockMaxHoldMs));
+        }
+
+        if (localInputGuardWindowMs < SoloSyncConstants.MIN_LOCAL_INPUT_GUARD_WINDOW_MS
+                || localInputGuardWindowMs > SoloSyncConstants.MAX_LOCAL_INPUT_GUARD_WINDOW_MS) {
+            localInputGuardWindowMs = localInputGuardWindowMs <= 0L
+                    ? SoloSyncConstants.DEFAULT_LOCAL_INPUT_GUARD_WINDOW_MS
+                    : Math.max(SoloSyncConstants.MIN_LOCAL_INPUT_GUARD_WINDOW_MS,
+                            Math.min(SoloSyncConstants.MAX_LOCAL_INPUT_GUARD_WINDOW_MS, localInputGuardWindowMs));
         }
 
         if (Float.isNaN(mobBodyEaseFactor) || Float.isInfinite(mobBodyEaseFactor)) {

@@ -53,4 +53,22 @@ public abstract class DeltaTrackerTimerMixin implements DeltaTrackerTimerAccesso
             this.lastMs += update.consumedMs;
         }
     }
+
+    @Override
+    public void solosync$resetPhaseToZero(long nowMillis) {
+        if (this.paused || this.frozen) {
+            return;
+        }
+        this.deltaTickResidual = 0.0f;
+        this.lastMs = nowMillis;
+    }
+
+    @Override
+    public void solosync$holdPhaseAtEnd(long nowMillis) {
+        if (this.paused || this.frozen) {
+            return;
+        }
+        this.deltaTickResidual = PartialTickCalculator.MAX_PARTIAL_TICK;
+        this.lastMs = nowMillis;
+    }
 }

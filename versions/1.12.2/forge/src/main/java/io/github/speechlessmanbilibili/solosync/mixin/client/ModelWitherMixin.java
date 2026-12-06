@@ -13,6 +13,7 @@ import net.minecraft.util.math.MathHelper;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -31,11 +32,16 @@ public abstract class ModelWitherMixin {
     @Final
     private ModelRenderer[] heads;
 
+    /** 记录本模型实例构建时是否已烘焙居中几何，确保运行期热切换开关时尾部与脊柱始终对齐 */
+    @Unique
+    private boolean solosync$centeredGeometryBaked = false;
+
     @Inject(method = "<init>(F)V", at = @At("TAIL"))
     private void solosync$recenterBodyAndSideHeads(float p_i46302_1_, CallbackInfo ci) {
         if (!SoloSyncConfig.get().fixWitherModelAndHeads) {
             return;
         }
+        this.solosync$centeredGeometryBaked = true;
         ModelBase selfModel = (ModelBase) (Object) this;
         // 胸腔与尾部 X 轴由原版 -2.0 修正为 -1.5，使 3 像素宽脊柱居中对齐于 20 像素宽肩骨
         this.upperBodyParts[1].setRotationPoint(-1.5F, 6.9F, -0.5F);
@@ -56,7 +62,7 @@ public abstract class ModelWitherMixin {
     private void solosync$alignTailCenter(float limbSwing, float limbSwingAmount, float ageInTicks,
                                           float netHeadYaw, float headPitch, float scaleFactor,
                                           Entity entityIn, CallbackInfo ci) {
-        if (!SoloSyncConfig.get().fixWitherModelAndHeads) {
+        if (!this.solosync$centeredGeometryBaked) {
             return;
         }
         this.upperBodyParts[2].setRotationPoint(

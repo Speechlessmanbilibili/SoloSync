@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'io.github.speechlessmanbilibili.solosync'
-version = '1.0.0'
+version = '1.0.1'
 
 java {
     // 核心模块固定输出 Java 8 字节码，便于 1.12.2、1.16.5、1.20.1、1.21.1、26.1.2 与 26.3 全版本共享
@@ -46,4 +46,153 @@ test {
             classpath = files(asciiTmp) + classpath.filter { !it.absolutePath.startsWith(projectDir.absolutePath) }
         }
     }
+}
+
+// =========================================================================
+// 四语本地化单一源头（i18n/）自动分发与漂移校验任务
+// =========================================================================
+def repoRootDir = projectDir.parentFile
+def i18nLocales = ['en_us', 'zh_cn', 'zh_tw', 'lzh']
+def langTargets = [
+        '1.12.2': [dir: new File(repoRootDir, 'versions/1.12.2/forge/src/main/resources/assets/solosync/lang'), format: 'lang'],
+        '1.16.5': [dir: new File(repoRootDir, 'versions/1.16.5/common/src/main/resources/assets/solosync/lang'), format: 'json'],
+        '1.20.1': [dir: new File(repoRootDir, 'versions/1.20.1/common/src/main/resources/assets/solosync/lang'), format: 'json'],
+        '1.21.1': [dir: new File(repoRootDir, 'versions/1.21.1/common/src/main/resources/assets/solosync/lang'), format: 'json'],
+        '26.1.2': [dir: new File(repoRootDir, 'versions/26.1.2/common/src/main/resources/assets/solosync/lang'), format: 'json'],
+        '26.3'  : [dir: new File(repoRootDir, 'versions/26.3/common/src/main/resources/assets/solosync/lang'), format: 'json'],
+]
+
+def escapeJsonString = { String value ->
+    def sb = new StringBuilder(value.length() + 8)
+    for (int i = 0; i < value.length(); i++) {
+        char ch = value.charAt(i)
+        switch (ch) {
+            case '"':  sb.append('\\"'); break
+            case '\\': sb.append('\\\\'); break
+            case '\n': sb.append('\\n'); break
+            case '\r': sb.append('\\r'); break
+            case '\t': sb.append('\\t'); break
+            default:   sb.append(ch)
+        }
+    }
+    return sb.toString()
+}
+
+def renderLangContent = { Map<String, String> entries, String format ->
+    def sb = new StringBuilder()
+    if (format == 'lang') {
+        entries.each { k, v ->
+            sb.append(k).append('=').append(v).append('\n')
+        }
+    } else {
+        sb.append('{\n')
+        def list = entries.entrySet().toList()
+        list.eachWithIndex { e, idx ->
+            sb.append('  "').append(escapeJsonString(e.key)).append('": "')
+                    .append(escapeJsonString(e.value)).append('"')
+            if (idx < list.size() - 1) {
+                sb.append(',')
+            }
+            sb.append('\n')
+        }
+        sb.append('}\n')
+    }
+    return sb.toString()
+}
+
+def loadMergedLangEntries = { String version, String locale ->
+    def slurper = new groovy.json.JsonSlurper()
+    def baseFile = new File(repoRootDir, "i18n/base/${locale}.json")
+    if (!baseFile.isFile()) {
+        throw new GradleException("缺少基础语言源文件: ${baseFile}")
+    }
+    def merged = new LinkedHashMap<String, String>()
+    (slurper.parse(baseFile, 'UTF-8') as Map).each { k, v ->
+        merged[k.toString()] = v.toString()
+    }
+    def overrideFile = new File(repoRootDir, "i18n/overrides/${version}/${locale}.json")
+    if (overrideFile.isFile()) {
+        (slurper.parse(overrideFile, 'UTF-8') as Map).each { k, v ->
+            def key = k.toString()
+            if (!merged.containsKey(key)) {
+                throw new GradleException("版本覆盖词条在基础源中不存在: ${overrideFile} -> ${key}")
+            }
+            merged[key] = v.toString()
+        }
+    }
+    return merged
+}
+
+tasks.register('syncLang') {
+    group = 'solosync'
+    description = '从 i18n/ 单一源头重新生成全部六个版本的四语语言文件（UTF-8 + LF）'
+    doLast {
+        int written = 0
+        langTargets.each { version, spec ->
+            spec.dir.mkdirs()
+            i18nLocales.each { locale ->
+                def merged = loadMergedLangEntries(version, locale)
+                def ext = spec.format == 'lang' ? 'lang' : 'json'
+                def outFile = new File(spec.dir, "${locale}.${ext}")
+                outFile.setText(renderLangContent(merged, spec.format), 'UTF-8')
+                written++
+            }
+        }
+        logger.lifecycle("[SoloSync] 已从 i18n/ 同步生成 ${written} 份四语语言文件。")
+    }
+}
+
+tasks.register('checkLang') {
+    group = 'verification'
+    description = '校验 i18n/ 基础词条完整性以及六个版本共 24 份语言文件无漂移'
+    doLast {
+        def slurper = new groovy.json.JsonSlurper()
+        Set<String> refKeys = null
+        i18nLocales.each { locale ->
+            def baseFile = new File(repoRootDir, "i18n/base/${locale}.json")
+            if (!baseFile.isFile()) {
+                throw new GradleException("缺少基础语言源文件: ${baseFile}")
+            }
+            def map = slurper.parse(baseFile, 'UTF-8') as Map
+            def keys = new LinkedHashSet<String>(map.keySet().collect { it.toString() })
+            map.each { k, v ->
+                if (v == null || v.toString().trim().isEmpty()) {
+                    throw new GradleException("基础语言词条为空: ${baseFile} -> ${k}")
+                }
+            }
+            if (refKeys == null) {
+                refKeys = keys
+            } else if (refKeys != keys) {
+                def missing = refKeys - keys
+                def extra = keys - refKeys
+                throw new GradleException("基础语言键集不一致 (${locale}): 缺少=${missing}, 多余=${extra}")
+            }
+        }
+
+        def mismatches = []
+        langTargets.each { version, spec ->
+            i18nLocales.each { locale ->
+                def merged = loadMergedLangEntries(version, locale)
+                def expected = renderLangContent(merged, spec.format)
+                def ext = spec.format == 'lang' ? 'lang' : 'json'
+                def targetFile = new File(spec.dir, "${locale}.${ext}")
+                if (!targetFile.isFile()) {
+                    mismatches << "缺失目标文件: ${targetFile}"
+                } else {
+                    def actual = targetFile.getText('UTF-8')
+                    if (actual != expected) {
+                        mismatches << "内容与 i18n/ 源头不一致: ${targetFile}（请执行 syncLang 同步）"
+                    }
+                }
+            }
+        }
+        if (!mismatches.isEmpty()) {
+            throw new GradleException("四语语言文件漂移校验失败:\n - " + mismatches.join('\n - '))
+        }
+        logger.lifecycle("[SoloSync] 四语语言源头与 24 份目标文件全部校验一致（共 ${refKeys.size()} 项词条）。")
+    }
+}
+
+tasks.named('check') {
+    dependsOn('checkLang')
 }

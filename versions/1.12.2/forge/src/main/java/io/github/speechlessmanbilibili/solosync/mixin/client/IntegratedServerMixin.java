@@ -38,7 +38,11 @@ public abstract class IntegratedServerMixin {
 
     @Inject(method = "tick", at = @At("HEAD"))
     private void solosync$syncPauseState(CallbackInfo ci) {
-        TickLockstepController.getInstance().setPaused(this.isGamePaused, System.nanoTime());
+        long now = System.nanoTime();
+        IntegratedServer self = (IntegratedServer) (Object) this;
+        TickLockstepController controller = TickLockstepController.getInstance();
+        controller.setLanPublished(self.getPublic(), now);
+        controller.setPaused(this.isGamePaused, now);
     }
 
     @Inject(

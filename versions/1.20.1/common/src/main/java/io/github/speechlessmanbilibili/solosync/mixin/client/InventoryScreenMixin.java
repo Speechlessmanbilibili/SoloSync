@@ -1,12 +1,10 @@
 package io.github.speechlessmanbilibili.solosync.mixin.client;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import io.github.speechlessmanbilibili.solosync.client.SoloSyncClientRuntime;
 import io.github.speechlessmanbilibili.solosync.core.SoloSyncConfig;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
-import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.world.entity.LivingEntity;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
@@ -16,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 
 /**
  * 1.20.1 背包与坐骑物品栏 3D 实体预览丝滑插值修复 Mixin（MC-265935 与 MC-270630）。
+ * 完整放行原版 originalAction 以兼容其他注入物品栏预览的模组，仅通过嵌套深度标记交由实体渲染调度器替换真实局部刻。
  */
 @Mixin(InventoryScreen.class)
 public abstract class InventoryScreenMixin {
@@ -38,22 +37,17 @@ public abstract class InventoryScreenMixin {
             RenderSystem.runAsFancy(originalAction);
             return;
         }
-        Minecraft mc = Minecraft.getInstance();
-        float partialTick = mc.getFrameTime();
-
         float prevBodyRotO = entity.yBodyRotO;
         float prevYRotO = entity.yRotO;
         float prevXRotO = entity.xRotO;
         entity.yBodyRotO = entity.yBodyRot;
         entity.yRotO = entity.getYRot();
         entity.xRotO = entity.getXRot();
+        SoloSyncClientRuntime.beginInventoryEntityRender();
         try {
-            EntityRenderDispatcher dispatcher = mc.getEntityRenderDispatcher();
-            RenderSystem.runAsFancy(() -> dispatcher.render(
-                    entity, 0.0D, 0.0D, 0.0D, 0.0F, partialTick,
-                    guiGraphics.pose(), guiGraphics.bufferSource(), LightTexture.FULL_BRIGHT
-            ));
+            RenderSystem.runAsFancy(originalAction);
         } finally {
+            SoloSyncClientRuntime.endInventoryEntityRender();
             entity.yBodyRotO = prevBodyRotO;
             entity.yRotO = prevYRotO;
             entity.xRotO = prevXRotO;

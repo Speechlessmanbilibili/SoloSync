@@ -62,6 +62,7 @@ public final class SoloSyncNeoForgeConfig {
     private static final ModConfigSpec.BooleanValue FIX_263_STEP_INTERPOLATION_STUTTER;
     private static final ModConfigSpec.BooleanValue SMOOTH_INVENTORY_ENTITY_PREVIEW;
     private static final ModConfigSpec.BooleanValue FIX_RAPID_INPUT_POSE_DOUBLE_BOUNCE;
+    private static final ModConfigSpec.LongValue LOCAL_INPUT_GUARD_WINDOW_MS;
     private static final ModConfigSpec.BooleanValue SMOOTH_HOGLIN_AND_SHULKER_ANIMATIONS;
 
     private static final ModConfigSpec.BooleanValue RENDER_SERVER_HITBOXES;
@@ -126,6 +127,11 @@ public final class SoloSyncNeoForgeConfig {
                 .define("smoothInventoryEntityPreview", true);
         FIX_RAPID_INPUT_POSE_DOUBLE_BOUNCE = builder.translation("solosync.configuration.fixRapidInputPoseDoubleBounce")
                 .define("fixRapidInputPoseDoubleBounce", true);
+        LOCAL_INPUT_GUARD_WINDOW_MS = builder.translation("solosync.configuration.localInputGuardWindowMs")
+                .defineInRange("localInputGuardWindowMs",
+                        SoloSyncConstants.DEFAULT_LOCAL_INPUT_GUARD_WINDOW_MS,
+                        SoloSyncConstants.MIN_LOCAL_INPUT_GUARD_WINDOW_MS,
+                        SoloSyncConstants.MAX_LOCAL_INPUT_GUARD_WINDOW_MS);
         SMOOTH_HOGLIN_AND_SHULKER_ANIMATIONS = builder.translation("solosync.configuration.smoothHoglinAndShulkerAnimations")
                 .define("smoothHoglinAndShulkerAnimations", true);
         builder.pop();
@@ -173,6 +179,7 @@ public final class SoloSyncNeoForgeConfig {
         cfg.fix263StepInterpolationStutter = FIX_263_STEP_INTERPOLATION_STUTTER.get();
         cfg.smoothInventoryEntityPreview = SMOOTH_INVENTORY_ENTITY_PREVIEW.get();
         cfg.fixRapidInputPoseDoubleBounce = FIX_RAPID_INPUT_POSE_DOUBLE_BOUNCE.get();
+        cfg.localInputGuardWindowMs = LOCAL_INPUT_GUARD_WINDOW_MS.get();
         cfg.smoothHoglinAndShulkerAnimations = SMOOTH_HOGLIN_AND_SHULKER_ANIMATIONS.get();
 
         cfg.renderServerHitboxes = RENDER_SERVER_HITBOXES.get();

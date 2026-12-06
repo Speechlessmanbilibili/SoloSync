@@ -74,11 +74,13 @@ public final class SoloSyncClientRuntime {
     }
 
     /**
-     * 判断当前是否运行在纯本地单人内置服务端环境。
+     * 判断当前是否运行在纯本地单人内置服务端环境（未对局域网公开）。
      */
     public static boolean isLocalSingleplayer() {
         Minecraft mc = Minecraft.getInstance();
-        return mc.hasSingleplayerServer() && mc.getSingleplayerServer() != null;
+        return mc.hasSingleplayerServer()
+                && mc.getSingleplayerServer() != null
+                && !mc.getSingleplayerServer().isPublished();
     }
 
     /**
@@ -129,6 +131,9 @@ public final class SoloSyncClientRuntime {
     @SuppressWarnings("unchecked")
     public static List<EntityDataManager.DataEntry<?>> filterLocalPlayerEntityData(
             ClientPlayerEntity localPlayer, List<EntityDataManager.DataEntry<?>> values) {
+        if (values == null || values.isEmpty()) {
+            return values;
+        }
         long now = Util.getMillis();
         LocalInputGuard guard = LocalInputGuard.getInstance();
         boolean shiftProtected = guard.isShiftProtected(now);

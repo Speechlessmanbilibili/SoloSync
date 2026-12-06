@@ -1,0 +1,4 @@
+{
+  "solosync.configuration.tickLockstep.tooltip": "Alternates integrated server and client ticks 1:1 with client timer phase alignment to eliminate beat jitter; auto-disables when opened to LAN.",
+  "solosync.configuration.smoothSquidMovement.tooltip": "Restores smooth squid turning on the client when velocity vectors are not synced (MC-225422)."
+}

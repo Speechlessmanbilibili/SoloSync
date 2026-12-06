@@ -1,0 +1,8 @@
+{
+  "solosync.configuration.tickLockstep.tooltip": "純獨戲內役穩行之時，令客役一比一更迭並進且齊一客端計時相位，以消拍頻微顫，啟區域網時自弛。",
+  "solosync.configuration.interpolateSlimeSquish.tooltip": "繕黏膠魔 prevSquishFactor 次序倒置致彈縮欠滑之疾。",
+  "solosync.configuration.fixRidingCameraLagAndBoatJitter.tooltip": "除乘舟轉舵震顫及三稱首僵諸弊（MC-122731 與 MC-258579）。",
+  "solosync.configuration.smoothHoglinAndShulkerAnimations": "匿螄動勢補間",
+  "solosync.configuration.smoothHoglinAndShulkerAnimations.tooltip": "補匿螄回首之幀間勻步（MC-201952）。",
+  "solosync.configuration.smoothSquidMovement.tooltip": "修客端墨魚缺速矢所致之游姿牽掣（MC-225422）。"
+}

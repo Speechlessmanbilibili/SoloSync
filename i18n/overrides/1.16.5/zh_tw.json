@@ -1,0 +1,4 @@
+{
+  "solosync.configuration.tickLockstep.tooltip": "在純單人內建伺服器穩定運行時，讓伺服器與用戶端按 1 比 1 交替推進並同步對齊用戶端計時器相位，消除拍頻抖動，開啟區域網路時自動停用。",
+  "solosync.configuration.smoothSquidMovement.tooltip": "修復用戶端魷魚缺失速度向量導致的游動頓挫（MC-225422）。"
+}

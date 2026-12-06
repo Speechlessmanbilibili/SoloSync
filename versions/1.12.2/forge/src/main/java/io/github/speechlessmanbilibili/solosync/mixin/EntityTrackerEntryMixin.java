@@ -1,6 +1,7 @@
 package io.github.speechlessmanbilibili.solosync.mixin;
 
 import io.github.speechlessmanbilibili.solosync.core.SoloSyncConfig;
+import io.github.speechlessmanbilibili.solosync.core.TickLockstepController;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityTrackerEntry;
 import net.minecraft.entity.IProjectile;
@@ -20,10 +21,14 @@ import java.util.List;
 
 /**
  * 1.12.2 服务端实体同步节流优化 Mixin。
- * 涵盖单人每刻同步、近战击退跨刻跟进（MC-297196）、弹射物首刻同步与鱿鱼游动同步（MC-225422）。
+ * 涵盖纯本地单人每刻同步（自动避开局域网联机与画、物品展示框等静止实体）、
+ * 近战击退跨刻跟进（MC-297196）、弹射物首刻同步与鱿鱼游动同步（MC-225422）。
  */
 @Mixin(EntityTrackerEntry.class)
 public abstract class EntityTrackerEntryMixin {
+
+    /** 静止挂件等极低频实体的原版同步周期阈值（原版画与展示框为 Integer.MAX_VALUE） */
+    private static final int STATIC_ENTITY_INTERVAL_THRESHOLD = 1000;
 
     @Shadow
     @Final
@@ -55,11 +60,18 @@ public abstract class EntityTrackerEntryMixin {
             )
     )
     private int solosync$adjustUpdateFrequency(EntityTrackerEntry instance) {
+        if (this.updateFrequency <= 0 || this.updateFrequency >= STATIC_ENTITY_INTERVAL_THRESHOLD) {
+            return this.updateFrequency;
+        }
         SoloSyncConfig cfg = SoloSyncConfig.get();
         MinecraftServer server = this.trackedEntity.world != null
                 ? this.trackedEntity.world.getMinecraftServer()
                 : null;
-        if (cfg.syncEntityPositionsEveryTick && server != null && server.isSinglePlayer()) {
+        if (cfg.syncEntityPositionsEveryTick
+                && server != null
+                && server.isSinglePlayer()
+                && !server.isDedicatedServer()
+                && TickLockstepController.getInstance().isSingleplayerSessionActive()) {
             return 1;
         }
         if (cfg.fixKnockbackSyncDelay && this.solosync$impulseFollowUpTicks > 0) {

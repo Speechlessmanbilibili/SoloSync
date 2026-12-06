@@ -16,14 +16,27 @@ import net.minecraft.world.phys.AABB;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * 1.20.1 调试用服务端真实碰撞箱渲染 Mixin。
- * 在单人模式开启 F3+B 碰撞箱且配置启用 renderServerHitboxes 时，以绿色线框绘制服务端真实实体碰撞箱。
+ * 1.20.1 实体渲染调度器 Mixin。
+ * <ul>
+ *   <li>在物品栏 3D 实体预览期间将硬编码的 1.0F 局部刻替换为当前帧真实局部刻（MC-265935）。</li>
+ *   <li>在单人模式开启 F3 + B 碰撞箱且配置启用 renderServerHitboxes 时，以绿色线框绘制服务端真实实体碰撞箱。</li>
+ * </ul>
  */
 @Mixin(EntityRenderDispatcher.class)
 public abstract class EntityRenderDispatcherMixin {
+
+    @ModifyVariable(method = "render", at = @At("HEAD"), argsOnly = true, ordinal = 1)
+    private float solosync$useFramePartialTickInInventory(float partialTicks) {
+        if (SoloSyncClientRuntime.isRenderingInventoryEntity()
+                && SoloSyncConfig.get().smoothInventoryEntityPreview) {
+            return Minecraft.getInstance().getFrameTime();
+        }
+        return partialTicks;
+    }
 
     @Inject(
             method = "render",
@@ -63,13 +76,16 @@ public abstract class EntityRenderDispatcherMixin {
         double renderY = Mth.lerp(partialTicks, entity.yOld, entity.getY());
         double renderZ = Mth.lerp(partialTicks, entity.zOld, entity.getZ());
         poseStack.pushPose();
-        poseStack.translate(
-                serverEntity.getX() - renderX,
-                serverEntity.getY() - renderY,
-                serverEntity.getZ() - renderZ
-        );
-        AABB box = serverEntity.getBoundingBox().move(-serverEntity.getX(), -serverEntity.getY(), -serverEntity.getZ());
-        LevelRenderer.renderLineBox(poseStack, buffer.getBuffer(RenderType.lines()), box, 0.0F, 1.0F, 0.0F, 1.0F);
-        poseStack.popPose();
+        try {
+            poseStack.translate(
+                    serverEntity.getX() - renderX,
+                    serverEntity.getY() - renderY,
+                    serverEntity.getZ() - renderZ
+            );
+            AABB box = serverEntity.getBoundingBox().move(-serverEntity.getX(), -serverEntity.getY(), -serverEntity.getZ());
+            LevelRenderer.renderLineBox(poseStack, buffer.getBuffer(RenderType.lines()), box, 0.0F, 1.0F, 0.0F, 1.0F);
+        } finally {
+            poseStack.popPose();
+        }
     }
 }

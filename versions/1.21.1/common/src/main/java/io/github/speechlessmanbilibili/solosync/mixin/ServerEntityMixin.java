@@ -38,6 +38,9 @@ public abstract class ServerEntityMixin {
     /** 经验球与鱿鱼压缩后的最大同步间隔（刻） */
     private static final int SMOOTH_ENTITY_MAX_INTERVAL = 2;
 
+    /** 静止挂件等极低频实体的原版同步周期阈值（原版画与展示框为 Integer.MAX_VALUE） */
+    private static final int STATIC_ENTITY_INTERVAL_THRESHOLD = 1000;
+
     @Shadow
     @Final
     private ServerLevel level;
@@ -73,9 +76,12 @@ public abstract class ServerEntityMixin {
             )
     )
     private int solosync$adjustUpdateInterval(ServerEntity instance) {
+        if (this.updateInterval <= 0 || this.updateInterval >= STATIC_ENTITY_INTERVAL_THRESHOLD) {
+            return this.updateInterval;
+        }
         SoloSyncConfig cfg = SoloSyncConfig.get();
         MinecraftServer server = this.level.getServer();
-        if (cfg.syncEntityPositionsEveryTick && server.isSingleplayer()) {
+        if (cfg.syncEntityPositionsEveryTick && server.isSingleplayer() && !server.isPublished()) {
             return 1;
         }
         if (cfg.fixKnockbackSyncDelay && this.solosync$impulseFollowUpTicks > 0) {

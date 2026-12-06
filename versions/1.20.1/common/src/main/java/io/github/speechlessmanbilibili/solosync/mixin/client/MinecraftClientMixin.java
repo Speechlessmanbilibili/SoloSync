@@ -46,7 +46,17 @@ public abstract class MinecraftClientMixin {
         if (!SoloSyncClientRuntime.isLocalSingleplayer()) {
             return vanillaTicks;
         }
-        return TickLockstepController.getInstance().adjustClientTickCount(vanillaTicks, this.pause, false);
+        TickLockstepController.ClientTickSchedule schedule = TickLockstepController.getInstance().coordinateClientTick(
+                vanillaTicks, this.pause, false, Util.getNanos()
+        );
+        if (timerInstance instanceof TimerAccessor accessor) {
+            if (schedule.phaseAction == TickLockstepController.TimerPhaseAction.RESET_TO_ZERO) {
+                accessor.solosync$resetPhaseToZero(Util.getMillis());
+            } else if (schedule.phaseAction == TickLockstepController.TimerPhaseAction.HOLD_AT_END) {
+                accessor.solosync$holdPhaseAtEnd(Util.getMillis());
+            }
+        }
+        return schedule.tickCount;
     }
 
     @Inject(method = "tick", at = @At("HEAD"))

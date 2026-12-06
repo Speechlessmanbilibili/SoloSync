@@ -15,7 +15,7 @@ import java.io.File;
 @Mod(
         modid = SoloSyncConstants.MOD_ID,
         name = SoloSyncConstants.MOD_NAME,
-        version = "1.0.0",
+        version = SoloSyncConstants.MOD_VERSION,
         clientSideOnly = false,
         acceptableRemoteVersions = "*",
         guiFactory = "io.github.speechlessmanbilibili.solosync.forge112.SoloSyncGuiFactory112",

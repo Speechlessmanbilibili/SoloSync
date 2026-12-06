@@ -34,4 +34,16 @@ public abstract class TimerMixin implements TimerAccessor {
             this.lastSyncSysClock += update.consumedMs;
         }
     }
+
+    @Override
+    public void solosync$resetPhaseToZero(long nowMillis) {
+        this.renderPartialTicks = 0.0f;
+        this.lastSyncSysClock = nowMillis;
+    }
+
+    @Override
+    public void solosync$holdPhaseAtEnd(long nowMillis) {
+        this.renderPartialTicks = PartialTickCalculator.MAX_PARTIAL_TICK;
+        this.lastSyncSysClock = nowMillis;
+    }
 }

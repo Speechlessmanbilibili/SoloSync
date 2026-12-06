@@ -19,10 +19,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * 1.16.5 服务端实体同步节流优化 Mixin。
- * 涵盖单人每刻同步、近战击退跨刻跟进（MC-297196）、弹射物首刻同步与鱿鱼游动同步（MC-225422）。
+ * 涵盖纯本地单人每刻同步（自动避开局域网联机与画、物品展示框等静止实体）、
+ * 近战击退跨刻跟进（MC-297196）、弹射物首刻同步与鱿鱼游动同步（MC-225422）。
  */
 @Mixin(ServerEntity.class)
 public abstract class ServerEntityMixin {
+
+    /** 静止挂件等极低频实体的原版同步周期阈值（原版画与展示框为 Integer.MAX_VALUE） */
+    private static final int STATIC_ENTITY_INTERVAL_THRESHOLD = 1000;
 
     @Shadow
     @Final
@@ -58,9 +62,12 @@ public abstract class ServerEntityMixin {
             )
     )
     private int solosync$adjustUpdateInterval(ServerEntity instance) {
+        if (this.updateInterval <= 0 || this.updateInterval >= STATIC_ENTITY_INTERVAL_THRESHOLD) {
+            return this.updateInterval;
+        }
         SoloSyncConfig cfg = SoloSyncConfig.get();
         MinecraftServer server = this.level.getServer();
-        if (cfg.syncEntityPositionsEveryTick && server.isSingleplayer()) {
+        if (cfg.syncEntityPositionsEveryTick && server.isSingleplayer() && !server.isPublished()) {
             return 1;
         }
         if (cfg.fixKnockbackSyncDelay && this.solosync$impulseFollowUpTicks > 0) {

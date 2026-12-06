@@ -42,7 +42,11 @@ public abstract class IntegratedServerMixin {
 
     @Inject(method = "tickServer", at = @At("HEAD"))
     private void solosync$syncPauseState(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
-        TickLockstepController.getInstance().setPaused(this.paused, Util.getNanos());
+        long now = Util.getNanos();
+        IntegratedServer self = (IntegratedServer) (Object) this;
+        TickLockstepController controller = TickLockstepController.getInstance();
+        controller.setLanPublished(self.isPublished(), now);
+        controller.setPaused(this.paused, now);
     }
 
     @Inject(
@@ -57,8 +61,8 @@ public abstract class IntegratedServerMixin {
         MinecraftServer server = (MinecraftServer) (Object) this;
         ServerTickRateManager rateManager = server.tickRateManager();
         long targetTickNanos = rateManager.nanosecondsPerTick();
-        boolean frozen = rateManager.isFrozen() && !rateManager.isSteppingForward();
-        TickLockstepController.getInstance().beforeServerTick(Util.getNanos(), targetTickNanos, frozen, true);
+        boolean bypassed = (rateManager.isFrozen() && !rateManager.isSteppingForward()) || rateManager.isSprinting();
+        TickLockstepController.getInstance().beforeServerTick(Util.getNanos(), targetTickNanos, bypassed, true);
     }
 
     @Inject(
@@ -73,7 +77,7 @@ public abstract class IntegratedServerMixin {
         MinecraftServer server = (MinecraftServer) (Object) this;
         ServerTickRateManager rateManager = server.tickRateManager();
         long targetTickNanos = rateManager.nanosecondsPerTick();
-        boolean frozen = rateManager.isFrozen() && !rateManager.isSteppingForward();
-        TickLockstepController.getInstance().afterServerTick(Util.getNanos(), targetTickNanos, frozen);
+        boolean bypassed = (rateManager.isFrozen() && !rateManager.isSteppingForward()) || rateManager.isSprinting();
+        TickLockstepController.getInstance().afterServerTick(Util.getNanos(), targetTickNanos, bypassed);
     }
 }

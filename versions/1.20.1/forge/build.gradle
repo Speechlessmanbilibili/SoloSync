@@ -45,7 +45,7 @@ processResources {
             minecraft_version: rootProject.minecraft_version
     ]
     inputs.properties props
-    filesMatching(['META-INF/mods.toml', '*.mixins.json']) {
+    filesMatching(['META-INF/mods.toml', 'pack.mcmeta', '*.mixins.json']) {
         expand props
     }
 }

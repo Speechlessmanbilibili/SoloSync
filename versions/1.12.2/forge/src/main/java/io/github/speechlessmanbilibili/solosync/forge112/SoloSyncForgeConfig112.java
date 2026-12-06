@@ -92,6 +92,10 @@ public final class SoloSyncForgeConfig112 {
         cfg.fixRidingCameraLagAndBoatJitter = getBool(CAT_VANILLA_FIXES, "fixRidingCameraLagAndBoatJitter", true);
         cfg.smoothInventoryEntityPreview = getBool(CAT_VANILLA_FIXES, "smoothInventoryEntityPreview", true);
         cfg.fixRapidInputPoseDoubleBounce = getBool(CAT_VANILLA_FIXES, "fixRapidInputPoseDoubleBounce", true);
+        cfg.localInputGuardWindowMs = getInt(CAT_VANILLA_FIXES, "localInputGuardWindowMs",
+                (int) SoloSyncConstants.DEFAULT_LOCAL_INPUT_GUARD_WINDOW_MS,
+                (int) SoloSyncConstants.MIN_LOCAL_INPUT_GUARD_WINDOW_MS,
+                (int) SoloSyncConstants.MAX_LOCAL_INPUT_GUARD_WINDOW_MS);
         cfg.fixMovingProjectileClientDeflection = getBool(CAT_VANILLA_FIXES, "fixMovingProjectileClientDeflection", true);
         cfg.smoothHoglinAndShulkerAnimations = getBool(CAT_VANILLA_FIXES, "smoothHoglinAndShulkerAnimations", true);
         cfg.smoothSquidMovement = getBool(CAT_VANILLA_FIXES, "smoothSquidMovement", true);

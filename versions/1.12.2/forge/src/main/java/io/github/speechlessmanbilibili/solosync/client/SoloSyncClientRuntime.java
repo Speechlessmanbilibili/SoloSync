@@ -74,11 +74,13 @@ public final class SoloSyncClientRuntime {
     }
 
     /**
-     * 判断当前是否运行在纯本地单人内置服务端环境。
+     * 判断当前是否运行在纯本地单人内置服务端环境（未对局域网公开）。
      */
     public static boolean isLocalSingleplayer() {
         Minecraft mc = Minecraft.getMinecraft();
-        return mc.isSingleplayer() && mc.getIntegratedServer() != null;
+        return mc.isSingleplayer()
+                && mc.getIntegratedServer() != null
+                && !mc.getIntegratedServer().getPublic();
     }
 
     /**
@@ -249,7 +251,7 @@ public final class SoloSyncClientRuntime {
         Tessellator tessellator = Tessellator.getInstance();
         BufferBuilder buffer = tessellator.getBuffer();
         boolean startedDrawing = false;
-        boolean drewNormally = false;
+        boolean drawingFinished = false;
         try {
             buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.BLOCK);
             startedDrawing = true;
@@ -273,13 +275,16 @@ public final class SoloSyncClientRuntime {
             }
 
             buffer.setTranslation(0.0D, 0.0D, 0.0D);
+            drawingFinished = true;
             tessellator.draw();
-            drewNormally = true;
         } finally {
-            if (startedDrawing && !drewNormally) {
-                // 异常中断时必须结束绘制并重置全局单例 BufferBuilder，防止后续帧抛出 Already building
+            if (startedDrawing && !drawingFinished) {
+                // 异常中断在 draw() 之前时必须结束构建并重置全局单例 BufferBuilder，防止后续帧抛出 Already building
                 buffer.setTranslation(0.0D, 0.0D, 0.0D);
-                buffer.finishDrawing();
+                try {
+                    buffer.finishDrawing();
+                } catch (IllegalStateException ignored) {
+                }
                 buffer.reset();
             }
             GlStateManager.enableLighting();

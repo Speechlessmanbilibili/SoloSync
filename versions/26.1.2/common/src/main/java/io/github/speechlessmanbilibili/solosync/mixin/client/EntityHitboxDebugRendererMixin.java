@@ -29,9 +29,13 @@ public abstract class EntityHitboxDebugRendererMixin {
         if (isServerEntity || !SoloSyncConfig.get().renderServerHitboxes || !SoloSyncClientRuntime.isLocalSingleplayer()) {
             return;
         }
-        Entity serverEntity = this.getServerEntity(entity);
-        if (serverEntity != null) {
-            this.showHitboxes(serverEntity, 1.0F, true);
+        try {
+            Entity serverEntity = this.getServerEntity(entity);
+            if (serverEntity != null) {
+                this.showHitboxes(serverEntity, 1.0F, true);
+            }
+        } catch (Throwable ignored) {
+            // 调试绘制跨线程读取内置服务端实体表时偶发并发异常则静默跳过，避免中断帧渲染
         }
     }
 }
