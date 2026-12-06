@@ -1,0 +1,20 @@
+[
+  {
+    "modid": "${mod_id}",
+    "name": "${mod_name}",
+    "description": "Eliminates singleplayer tick desync and entity animation jitter by synchronizing the client and integrated server, smoothing mob rotations and animations, and fixing classic entity visual glitches.",
+    "version": "${mod_version}",
+    "mcversion": "${minecraft_version}",
+    "url": "https://github.com/Speechlessmanbilibili/SoloSync",
+    "authorList": [
+      "${mod_author}"
+    ],
+    "logoFile": "assets/solosync/icon.png",
+    "requiredMods": [
+      "mixinbooter"
+    ],
+    "dependencies": [
+      "mixinbooter"
+    ]
+  }
+]

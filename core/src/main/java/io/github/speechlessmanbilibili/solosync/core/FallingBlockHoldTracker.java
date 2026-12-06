@@ -1,6 +1,7 @@
 package io.github.speechlessmanbilibili.solosync.core;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
@@ -48,9 +49,10 @@ public final class FallingBlockHoldTracker<S> {
             if (this == o) {
                 return true;
             }
-            if (!(o instanceof SectionKey that)) {
+            if (!(o instanceof SectionKey)) {
                 return false;
             }
+            SectionKey that = (SectionKey) o;
             return sectionX == that.sectionX
                     && sectionY == that.sectionY
                     && sectionZ == that.sectionZ
@@ -162,7 +164,7 @@ public final class FallingBlockHoldTracker<S> {
     public List<HeldBlock<S>> collectActiveAndPrune(String currentDimensionId, long nowMillis, long maxHoldMs) {
         prune(currentDimensionId, nowMillis, maxHoldMs);
         if (heldByPos.isEmpty()) {
-            return List.of();
+            return Collections.emptyList();
         }
         return new ArrayList<>(heldByPos.values());
     }

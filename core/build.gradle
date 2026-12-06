@@ -6,9 +6,9 @@ group = 'io.github.speechlessmanbilibili.solosync'
 version = '1.0.0'
 
 java {
-    // 核心模块固定输出 Java 17 字节码，便于 1.20.1、1.21.1、26.1.2 与 26.3 全版本共享
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
+    // 核心模块固定输出 Java 8 字节码，便于 1.12.2、1.16.5、1.20.1、1.21.1、26.1.2 与 26.3 全版本共享
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
     withSourcesJar()
 }
 
@@ -24,7 +24,7 @@ dependencies {
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
-    options.release = 17
+    options.release = 8
 }
 
 test {

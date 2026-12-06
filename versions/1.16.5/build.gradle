@@ -1,0 +1,48 @@
+plugins {
+    id 'fabric-loom' version "${loom_version}" apply false
+    id 'net.minecraftforge.gradle' version "${forgegradle_version}" apply false
+    id 'org.spongepowered.mixin' version "${mixingradle_version}" apply false
+}
+
+subprojects {
+    apply plugin: 'java'
+
+    group = rootProject.mod_group
+    version = "${rootProject.minecraft_version}-${rootProject.mod_version}"
+
+    java {
+        toolchain {
+            languageVersion = JavaLanguageVersion.of(8)
+        }
+        sourceCompatibility = JavaVersion.VERSION_1_8
+        targetCompatibility = JavaVersion.VERSION_1_8
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+    }
+
+    repositories {
+        mavenCentral()
+        maven {
+            name = 'Sponge / Mixin'
+            url = 'https://repo.spongepowered.org/repository/maven-public/'
+        }
+        maven {
+            name = 'Fabric'
+            url = 'https://maven.fabricmc.net/'
+        }
+        maven {
+            name = 'MinecraftForge'
+            url = 'https://maven.minecraftforge.net/'
+        }
+        maven {
+            name = 'TerraformersMC'
+            url = 'https://maven.terraformersmc.com/releases/'
+        }
+        maven {
+            name = 'Shedaniel'
+            url = 'https://maven.shedaniel.me/'
+        }
+    }
+}

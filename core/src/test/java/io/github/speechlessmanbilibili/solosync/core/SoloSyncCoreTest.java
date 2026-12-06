@@ -43,15 +43,14 @@ class SoloSyncCoreTest {
         assertFalse(Files.exists(tempDir.resolve(SoloSyncConstants.CONFIG_FILE_NAME + ".tmp")));
 
         // 写入超界值和非法样式字符串，验证重新加载时自动清洗
-        Files.writeString(file, """
-                {
-                  "lockstepRecoverySeconds": -5.0,
-                  "fallingBlockMaxHoldMs": 999999,
-                  "mobBodyEaseFactor": 10.0,
-                  "ghastSwellStyle": "unknown_style",
-                  "zeroTickEntitySync": false
-                }
-                """, StandardCharsets.UTF_8);
+        String invalidJson = "{\n"
+                + "  \"lockstepRecoverySeconds\": -5.0,\n"
+                + "  \"fallingBlockMaxHoldMs\": 999999,\n"
+                + "  \"mobBodyEaseFactor\": 10.0,\n"
+                + "  \"ghastSwellStyle\": \"unknown_style\",\n"
+                + "  \"zeroTickEntitySync\": false\n"
+                + "}\n";
+        Files.write(file, invalidJson.getBytes(StandardCharsets.UTF_8));
 
         SoloSyncConfig reloaded = SoloSyncConfig.load(tempDir);
         assertFalse(reloaded.zeroTickEntitySync);
@@ -61,7 +60,7 @@ class SoloSyncCoreTest {
         assertEquals(SoloSyncConstants.GHAST_STYLE_CLASSIC_ENHANCED, reloaded.ghastSwellStyle);
 
         // 配置文件损坏时应先备份 .broken 再安全回退默认值
-        Files.writeString(file, "{broken-json", StandardCharsets.UTF_8);
+        Files.write(file, "{broken-json".getBytes(StandardCharsets.UTF_8));
         SoloSyncConfig recovered = SoloSyncConfig.load(tempDir);
         assertTrue(recovered.zeroTickEntitySync);
         assertEquals(3.0, recovered.lockstepRecoverySeconds, 1e-6);

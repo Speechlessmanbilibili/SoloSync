@@ -97,7 +97,7 @@ public final class SoloSyncConfig {
     /** 是否修复近战击退冲量与位移同步跨刻错拍导致的 1～4 刻滞后（MC-297196，全版本生效） */
     public boolean fixKnockbackSyncDelay = true;
 
-    /** 是否修复骑乘载具与坐骑时的水平视角滞后、划船转向抖动与第三人称头部锁死（MC-259512，适用于 1.20.1、1.21.1 与 26.1.2） */
+    /** 是否修复骑乘载具与坐骑时的水平视角滞后、划船转向抖动与第三人称头部锁死（MC-259512，适用于 1.12.2 至 26.1.2） */
     public boolean fixRidingCameraLagAndBoatJitter = true;
 
     /** 是否热修 26.3 新分段步进插值器导致的实体移动停顿抽搐（MC-311974，26.3 专属） */
@@ -109,19 +109,19 @@ public final class SoloSyncConfig {
     /** 是否修复轻点潜行、疾跑等输入键后因服务端滞后回写导致的视角与 FOV 二次弹跳（MC-248973，全版本生效） */
     public boolean fixRapidInputPoseDoubleBounce = true;
 
-    /** 是否修复高速移动射箭与攻击移动生物时的客户端弹射物误撞反弹与瞬移纠偏（MC-280250 与 MC-302221，适用于 1.20.1、1.21.1 与 26.1.2） */
+    /** 是否修复高速移动射箭与攻击移动生物时的客户端弹射物误撞反弹与瞬移纠偏（MC-280250 与 MC-302221，适用于 1.12.2 至 26.1.2） */
     public boolean fixMovingProjectileClientDeflection = true;
 
     /** 是否修复 1.21.1 附魔台 3D 书等界面动画误传 realtimeDeltaTicks 导致的顿挫（MC-273464，1.21.1 专属） */
     public boolean fixScreenRenderPartialTick = true;
 
-    /** 是否为疣猪兽攻击挑头动画与潜影贝转头补齐局部刻平滑插值（MC-177259 与 MC-201952，全版本生效） */
+    /** 是否为疣猪兽攻击挑头动画（1.16.5 及以上）与潜影贝转头补齐局部刻平滑插值（MC-177259 与 MC-201952） */
     public boolean smoothHoglinAndShulkerAnimations = true;
 
     /** 是否修复 1.21.1 经验球同步位置抽搐与突然跳回问题（MC-278249，1.21.1 专属） */
     public boolean fixExperienceOrbJitter = true;
 
-    /** 是否平滑修复 1.20.1 与 1.21.1 鱿鱼及发光鱿鱼的水中移动顿挫（MC-225422，适用于 1.20.1 与 1.21.1） */
+    /** 是否平滑修复 1.12.2 至 1.21.1 鱿鱼及发光鱿鱼的水中移动顿挫（MC-225422） */
     public boolean smoothSquidMovement = true;
 
     /**

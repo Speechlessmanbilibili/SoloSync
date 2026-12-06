@@ -1,0 +1,72 @@
+plugins {
+    id 'net.minecraftforge.gradle'
+    id 'org.spongepowered.mixin'
+}
+
+version = "${rootProject.minecraft_version}-${rootProject.mod_version}-forge"
+
+base {
+    archivesName = "${rootProject.mod_id}"
+}
+
+def modIdProp = rootProject.property('mod_id').toString()
+
+minecraft {
+    mappings channel: 'official', version: rootProject.minecraft_version
+}
+
+mixin {
+    add sourceSets.main, "${modIdProp}.refmap.json"
+    config "${modIdProp}.mixins.json"
+}
+
+sourceSets {
+    main {
+        java {
+            srcDir file('../../../core/src/main/java')
+            srcDir file('../common/src/main/java')
+        }
+        resources {
+            srcDir file('../common/src/main/resources')
+        }
+    }
+}
+
+dependencies {
+    minecraft "net.minecraftforge:forge:${rootProject.forge_version}"
+    annotationProcessor "org.spongepowered:mixin:${rootProject.mixin_version}:processor"
+    compileOnly(fg.deobf("me.shedaniel.cloth:cloth-config-forge:4.17.132")) { transitive = false }
+}
+
+processResources {
+    def props = [
+            mod_id           : rootProject.mod_id,
+            mod_name         : rootProject.mod_name,
+            mod_version      : rootProject.mod_version,
+            mod_author       : rootProject.mod_author,
+            mod_license      : rootProject.mod_license,
+            minecraft_version: rootProject.minecraft_version
+    ]
+    inputs.properties props
+    filesMatching(['META-INF/mods.toml', 'pack.mcmeta', '*.mixins.json']) {
+        expand props
+    }
+}
+
+jar {
+    manifest {
+        attributes([
+                'Specification-Title'     : rootProject.mod_name,
+                'Specification-Vendor'    : rootProject.mod_author,
+                'Specification-Version'   : '1',
+                'Implementation-Title'    : rootProject.mod_name,
+                'Implementation-Version'  : rootProject.mod_version,
+                'Implementation-Vendor'   : rootProject.mod_author,
+                'MixinConfigs'            : "${modIdProp}.mixins.json"
+        ])
+    }
+    from(rootProject.file('../../LICENSE')) {
+        rename { "LICENSE_${rootProject.mod_id}" }
+    }
+    finalizedBy 'reobfJar'
+}

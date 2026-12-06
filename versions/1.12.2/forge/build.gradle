@@ -1,0 +1,72 @@
+plugins {
+    id 'net.minecraftforge.gradle'
+    id 'org.spongepowered.mixin'
+}
+
+version = "${rootProject.minecraft_version}-${rootProject.mod_version}-forge"
+
+base {
+    archivesName = "${rootProject.mod_id}"
+}
+
+def modIdProp = rootProject.property('mod_id').toString()
+
+minecraft {
+    mappings channel: rootProject.mcp_mappings_channel, version: rootProject.mcp_mappings_version
+}
+
+mixin {
+    add sourceSets.main, "${modIdProp}.refmap.json"
+    // 1.12.2 通过 MixinBooter 的 IEarlyMixinLoader 加载 solosync.mixins.json，不向 MANIFEST.MF 重复写入 MixinConfigs
+}
+
+sourceSets {
+    main {
+        java {
+            srcDir file('../../../core/src/main/java')
+        }
+    }
+}
+
+dependencies {
+    minecraft "net.minecraftforge:forge:${rootProject.forge_version}"
+    // MixinBooter 10.7 为 1.12.2 运行时 Mixin 环境前置，同时天然兼容 Cleanroom 加载器
+    compileOnly("zone.rong:mixinbooter:${rootProject.mixinbooter_version}") { transitive = false }
+    compileOnly("org.spongepowered:mixin:${rootProject.mixin_version}") { transitive = false }
+    annotationProcessor "org.spongepowered:mixin:${rootProject.mixin_version}:processor"
+}
+
+processResources {
+    def props = [
+            mod_id           : rootProject.mod_id,
+            mod_name         : rootProject.mod_name,
+            mod_version      : rootProject.mod_version,
+            mod_author       : rootProject.mod_author,
+            mod_license      : rootProject.mod_license,
+            minecraft_version: rootProject.minecraft_version
+    ]
+    inputs.properties props
+    filesMatching(['mcmod.info', 'pack.mcmeta', '*.mixins.json']) {
+        expand props
+    }
+}
+
+jar {
+    manifest {
+        attributes([
+                'Specification-Title'     : rootProject.mod_name,
+                'Specification-Vendor'    : rootProject.mod_author,
+                'Specification-Version'   : '1',
+                'Implementation-Title'    : rootProject.mod_name,
+                'Implementation-Version'  : rootProject.mod_version,
+                'Implementation-Vendor'   : rootProject.mod_author,
+                'FMLCorePlugin'              : 'io.github.speechlessmanbilibili.solosync.forge112.SoloSyncEarlyMixinLoader',
+                'FMLCorePluginContainsFMLMod': 'true',
+                'ForceLoadAsMod'             : 'true'
+        ])
+    }
+    from(rootProject.file('../../LICENSE')) {
+        rename { "LICENSE_${rootProject.mod_id}" }
+    }
+    finalizedBy 'reobfJar'
+}

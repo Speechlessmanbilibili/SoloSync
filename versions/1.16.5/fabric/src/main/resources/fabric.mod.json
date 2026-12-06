@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "${mod_id}",
+  "version": "${mod_version}",
+  "name": "${mod_name}",
+  "description": "Eliminates singleplayer tick desync and entity animation jitter by synchronizing the client and integrated server, smoothing mob rotations and animations, and fixing classic entity visual glitches.",
+  "authors": [
+    "${mod_author}"
+  ],
+  "contact": {
+    "homepage": "https://github.com/Speechlessmanbilibili/SoloSync",
+    "sources": "https://github.com/Speechlessmanbilibili/SoloSync",
+    "issues": "https://github.com/Speechlessmanbilibili/SoloSync/issues"
+  },
+  "license": "${mod_license}",
+  "icon": "assets/${mod_id}/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.speechlessmanbilibili.solosync.fabric.SoloSyncFabric"
+    ],
+    "modmenu": [
+      "io.github.speechlessmanbilibili.solosync.fabric.SoloSyncModMenuIntegration"
+    ]
+  },
+  "mixins": [
+    "${mod_id}.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.14.0",
+    "minecraft": [
+      ">=1.16.2 <=1.16.5",
+      "1.16.3-combat.8.c",
+      "1.16_combat-6"
+    ],
+    "java": ">=8"
+  },
+  "suggests": {
+    "modmenu": "*",
+    "cloth-config2": "*"
+  }
+}

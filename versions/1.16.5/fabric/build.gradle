@@ -1,0 +1,59 @@
+plugins {
+    id 'fabric-loom'
+}
+
+version = "${rootProject.minecraft_version}-${rootProject.mod_version}-fabric"
+
+base {
+    archivesName = "${rootProject.mod_id}"
+}
+
+def modIdProp = rootProject.property('mod_id').toString()
+
+loom {
+    mixin {
+        defaultRefmapName = "${modIdProp}.refmap.json"
+    }
+}
+
+sourceSets {
+    main {
+        java {
+            srcDir file('../../../core/src/main/java')
+            srcDir file('../common/src/main/java')
+        }
+        resources {
+            srcDir file('../common/src/main/resources')
+        }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${rootProject.minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${rootProject.fabric_loader_version}"
+    modCompileOnly("com.terraformersmc:modmenu:1.16.23") { transitive = false }
+    modCompileOnly("me.shedaniel.cloth:cloth-config-fabric:4.17.132") { transitive = false }
+}
+
+processResources {
+    def props = [
+            mod_id               : rootProject.mod_id,
+            mod_name             : rootProject.mod_name,
+            mod_version          : rootProject.mod_version,
+            mod_author           : rootProject.mod_author,
+            mod_license          : rootProject.mod_license,
+            minecraft_version    : rootProject.minecraft_version,
+            fabric_loader_version: rootProject.fabric_loader_version
+    ]
+    inputs.properties props
+    filesMatching(['fabric.mod.json', '*.mixins.json']) {
+        expand props
+    }
+}
+
+jar {
+    from(rootProject.file('../../LICENSE')) {
+        rename { "LICENSE_${rootProject.mod_id}" }
+    }
+}

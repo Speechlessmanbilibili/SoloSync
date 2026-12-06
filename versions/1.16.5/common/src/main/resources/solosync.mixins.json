@@ -1,0 +1,41 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "io.github.speechlessmanbilibili.solosync.mixin",
+  "compatibilityLevel": "JAVA_8",
+  "refmap": "${mod_id}.refmap.json",
+  "mixins": [
+    "ServerEntityMixin",
+    "LivingEntityMixin",
+    "LookControlMixin",
+    "BodyRotationControlMixin",
+    "GhastMixin",
+    "GhastShootFireballGoalMixin",
+    "WitherBossMixin",
+    "SlimeMixin",
+    "AbstractMinecartMixin",
+    "BoatMixin",
+    "AbstractArrowMixin",
+    "SquidMixin"
+  ],
+  "client": [
+    "client.IntegratedServerMixin",
+    "client.TimerMixin",
+    "client.MinecraftClientMixin",
+    "client.ClientLevelSpawnMixin",
+    "client.ClientPacketListenerMixin",
+    "client.GhastRendererMixin",
+    "client.WitherBossModelMixin",
+    "client.LevelRendererMixin",
+    "client.RenderChunkMixin",
+    "client.RebuildTaskMixin",
+    "client.EntityRenderDispatcherMixin",
+    "client.LocalPlayerMixin",
+    "client.InventoryScreenMixin",
+    "client.HoglinModelMixin",
+    "client.ShulkerModelMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
