@@ -37,5 +37,17 @@ subprojects {
             name = 'MinecraftForge'
             url = 'https://maven.minecraftforge.net/'
         }
+        maven {
+            name = 'TerraformersMC'
+            url = 'https://maven.terraformersmc.com/releases/'
+        }
+        maven {
+            name = 'isXander'
+            url = 'https://maven.isxander.dev/releases/'
+        }
+        maven {
+            name = 'Shedaniel'
+            url = 'https://maven.shedaniel.me/'
+        }
     }
 }

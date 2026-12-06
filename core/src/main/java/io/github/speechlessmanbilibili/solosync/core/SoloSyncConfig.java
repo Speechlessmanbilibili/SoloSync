@@ -135,9 +135,27 @@ public final class SoloSyncConfig {
      * 供单元测试或外部热切换直接注入内存配置对象。
      */
     public static void setForTesting(SoloSyncConfig customConfig) {
-        SoloSyncConfig target = customConfig == null ? new SoloSyncConfig() : customConfig;
+        applyRuntimeValues(customConfig);
+    }
+
+    /**
+     * 原子应用一份新的内存配置快照（用于 NeoForge 与 Forge 的 TOML 配置加载、重载及游戏内配置界面同步）。
+     */
+    public static void applyRuntimeValues(SoloSyncConfig snapshot) {
+        SoloSyncConfig target = snapshot == null ? new SoloSyncConfig() : snapshot;
         target.sanitize();
         instance = target;
+    }
+
+    /**
+     * 将当前全局配置恢复为默认值并写回磁盘（若已绑定 JSON 配置文件）。
+     */
+    public static synchronized SoloSyncConfig resetToDefaults() {
+        SoloSyncConfig fresh = new SoloSyncConfig();
+        fresh.sanitize();
+        instance = fresh;
+        save();
+        return fresh;
     }
 
     /**

@@ -30,6 +30,16 @@ public final class SoloSyncCommon {
     }
 
     /**
+     * 仅注册模组探测回调而不生成 JSON 配置文件（供 Forge 原生 TOML 配置体系使用）。
+     */
+    public static synchronized void initModChecker(Predicate<String> modLoadedPredicate) {
+        if (modLoadedPredicate != null) {
+            modLoadedChecker = modLoadedPredicate;
+        }
+        initialized = true;
+    }
+
+    /**
      * 查询指定模组是否已加载（例如检测 Sodium 或 Embeddium）。
      */
     public static boolean isModLoaded(String modId) {

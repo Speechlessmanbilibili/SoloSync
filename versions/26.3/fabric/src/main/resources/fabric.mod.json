@@ -13,10 +13,14 @@
     "issues": "https://github.com/Speechlessmanbilibili/SoloSync/issues"
   },
   "license": "${mod_license}",
+  "icon": "assets/${mod_id}/icon.png",
   "environment": "*",
   "entrypoints": {
     "main": [
       "io.github.speechlessmanbilibili.solosync.fabric.SoloSyncFabric"
+    ],
+    "modmenu": [
+      "io.github.speechlessmanbilibili.solosync.fabric.SoloSyncModMenuIntegration"
     ]
   },
   "mixins": [
@@ -26,5 +30,10 @@
     "fabricloader": ">=0.18.0",
     "minecraft": "~26.3",
     "java": ">=25"
+  },
+  "suggests": {
+    "modmenu": "*",
+    "yet_another_config_lib_v3": "*",
+    "cloth-config": "*"
   }
 }

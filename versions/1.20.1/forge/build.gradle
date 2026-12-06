@@ -31,6 +31,8 @@ sourceSets {
 
 dependencies {
     annotationProcessor "org.spongepowered:mixin:${rootProject.mixin_version}:processor"
+    modCompileOnly("dev.isxander:yet-another-config-lib:3.6.6+1.20.1-forge") { transitive = false }
+    modCompileOnly("me.shedaniel.cloth:cloth-config-forge:11.1.136") { transitive = false }
 }
 
 processResources {
@@ -43,7 +45,7 @@ processResources {
             minecraft_version: rootProject.minecraft_version
     ]
     inputs.properties props
-    filesMatching(['META-INF/mods.toml', 'pack.mcmeta', '*.mixins.json']) {
+    filesMatching(['META-INF/mods.toml', '*.mixins.json']) {
         expand props
     }
 }

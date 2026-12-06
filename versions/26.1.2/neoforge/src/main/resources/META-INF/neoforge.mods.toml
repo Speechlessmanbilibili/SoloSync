@@ -9,6 +9,10 @@ version="${mod_version}"
 displayName="${mod_name}"
 displayURL="https://github.com/Speechlessmanbilibili/SoloSync"
 authors="${mod_author}"
+iconFile="assets/solosync/icon.png"
+iconBlur=false
+logoFile="assets/solosync/icon.png"
+logoBlur=false
 description='''
 Eliminates singleplayer tick desync and entity animation jitter by synchronizing the client and integrated server, smoothing mob rotations and animations, and fixing classic entity visual glitches.
 '''

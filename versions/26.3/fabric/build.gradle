@@ -23,6 +23,9 @@ sourceSets {
 dependencies {
     minecraft "com.mojang:minecraft:${rootProject.minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${rootProject.fabric_loader_version}"
+    compileOnly("com.terraformersmc:modmenu:21.0.2") { transitive = false }
+    compileOnly("dev.isxander:yet-another-config-lib:3.9.7+26.3-fabric") { transitive = false }
+    compileOnly("me.shedaniel.cloth:cloth-config-fabric:26.3.159") { transitive = false }
 }
 
 processResources {
