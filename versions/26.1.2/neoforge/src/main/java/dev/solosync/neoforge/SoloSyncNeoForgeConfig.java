@@ -39,6 +39,7 @@ public final class SoloSyncNeoForgeConfig {
 
     public static final ModConfigSpec SPEC;
     private static final List<Consumer<SoloSyncConfig>> READERS = new ArrayList<>();
+    private static ModConfigSpec.LongValue entitySyncLodMidValue;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -79,6 +80,9 @@ public final class SoloSyncNeoForgeConfig {
             ModConfigSpec.LongValue val = builder.translation(langKey)
                     .defineInRange(opt.key, (long) opt.defaultValue, opt.min, opt.max);
             READERS.add(cfg -> opt.set(cfg, val.get()));
+            if ("entitySyncLodMidBlocks".equals(opt.key)) {
+                entitySyncLodMidValue = val;
+            }
         } else if (spec instanceof SoloSyncConfigSchema.ChoiceOption opt) {
             if ("ghastSwellStyle".equals(opt.key)) {
                 ModConfigSpec.EnumValue<GhastSwellStyle> val = builder.translation(langKey)
@@ -103,6 +107,12 @@ public final class SoloSyncNeoForgeConfig {
         for (Consumer<SoloSyncConfig> reader : READERS) {
             reader.accept(cfg);
         }
+        long rawMid = cfg.entitySyncLodMidBlocks;
         SoloSyncConfig.applyRuntimeValues(cfg);
+        long sanitizedMid = SoloSyncConfig.get().entitySyncLodMidBlocks;
+        if (sanitizedMid != rawMid && entitySyncLodMidValue != null && SPEC.isLoaded()) {
+            entitySyncLodMidValue.set(sanitizedMid);
+            SPEC.save();
+        }
     }
 }

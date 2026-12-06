@@ -14,4 +14,8 @@ public interface ChunkOriginHolder {
     int solosync$getChunkOriginY();
 
     int solosync$getChunkOriginZ();
+
+    void solosync$setCompileStartSeq(long seq);
+
+    long solosync$getCompileStartSeq();
 }

@@ -15,7 +15,10 @@
     "LookControlMixin",
     "BodyRotationControlMixin",
     "GhastMixin",
+    "GhastMoveControlMixin",
     "GhastShootFireballGoalMixin",
+    "GoatMixin",
+    "RangedBowAttackGoalMixin",
     "WitherBossMixin"
   ],
   "client": [
@@ -26,8 +29,13 @@
     "client.SteppedInterpolationHandlerMixin",
     "client.LinearInterpolationHandlerMixin",
     "client.ClientPacketListenerMixin",
+    "client.ClientChunkCacheMixin",
+    "client.ClientAvatarStateMixin",
+    "client.DebugScreenOverlayMixin",
     "client.LocalPlayerMixin",
     "client.InventoryScreenMixin",
+    "client.TrialSpawnerRendererMixin",
+    "client.GoatRendererMixin",
     "client.GhastRenderStateMixin",
     "client.GhastRendererMixin",
     "client.LivingEntityRendererMixin",
@@ -38,6 +46,8 @@
     "client.HoglinModelMixin",
     "client.ShulkerRendererMixin",
     "client.RenderSectionMixin",
+    "client.CompileTaskMixin",
+    "client.CompiledSectionMeshMixin",
     "client.LevelRendererMixin",
     "client.EntityHitboxDebugRendererMixin"
   ],

@@ -1,6 +1,7 @@
 package dev.solosync.mixin.client;
 
 import dev.solosync.access.ChunkOriginHolder;
+import dev.solosync.client.SoloSyncClientRuntime;
 import net.minecraft.client.renderer.chunk.ChunkRenderDispatcher;
 import net.minecraft.util.math.BlockPos;
 import org.spongepowered.asm.mixin.Mixin;
@@ -10,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * 1.16.5 Forge 区块渲染段编译任务原点绑定 Mixin。
+ * 1.16.5 Forge 区块渲染段编译任务原点与两阶段编译起始栅栏绑定 Mixin。
  */
 @Mixin(ChunkRenderDispatcher.ChunkRender.class)
 public abstract class RenderChunkMixin {
@@ -24,7 +25,9 @@ public abstract class RenderChunkMixin {
         if (task instanceof ChunkOriginHolder) {
             BlockPos origin = this.getOrigin();
             if (origin != null) {
-                ((ChunkOriginHolder) task).solosync$setChunkOrigin(origin.getX(), origin.getY(), origin.getZ());
+                ChunkOriginHolder holder = (ChunkOriginHolder) task;
+                holder.solosync$setChunkOrigin(origin.getX(), origin.getY(), origin.getZ());
+                holder.solosync$setCompileStartSeq(SoloSyncClientRuntime.captureSectionCompileStartSeq());
             }
         }
     }

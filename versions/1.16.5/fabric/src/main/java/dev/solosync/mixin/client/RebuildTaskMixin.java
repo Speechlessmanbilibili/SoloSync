@@ -29,6 +29,9 @@ public abstract class RebuildTaskMixin implements ChunkOriginHolder {
     @Unique
     private int solosync$originZ;
 
+    @Unique
+    private long solosync$compileStartSeq;
+
     @Override
     public void solosync$setChunkOrigin(int x, int y, int z) {
         this.solosync$hasOrigin = true;
@@ -57,6 +60,16 @@ public abstract class RebuildTaskMixin implements ChunkOriginHolder {
         return this.solosync$originZ;
     }
 
+    @Override
+    public void solosync$setCompileStartSeq(long seq) {
+        this.solosync$compileStartSeq = seq;
+    }
+
+    @Override
+    public long solosync$getCompileStartSeq() {
+        return this.solosync$compileStartSeq;
+    }
+
     @Inject(method = "doTask", at = @At("RETURN"))
     private void solosync$onRebuildTaskScheduled(ChunkBufferBuilderPack buffers,
                                                  CallbackInfoReturnable<CompletableFuture<?>> cir) {
@@ -70,10 +83,11 @@ public abstract class RebuildTaskMixin implements ChunkOriginHolder {
         final int ox = this.solosync$originX;
         final int oy = this.solosync$originY;
         final int oz = this.solosync$originZ;
+        final long compileStartSeq = this.solosync$compileStartSeq;
         future.thenAccept(result -> {
             // ChunkTaskResult 在 1.16.5 中为包级私有枚举，以枚举名判断避免跨包访问受限
             if (result instanceof Enum && "SUCCESSFUL".equals(((Enum<?>) result).name())) {
-                SoloSyncClientRuntime.notifySectionUploaded(ox, oy, oz);
+                SoloSyncClientRuntime.notifySectionUploaded(ox, oy, oz, compileStartSeq);
             }
         });
     }

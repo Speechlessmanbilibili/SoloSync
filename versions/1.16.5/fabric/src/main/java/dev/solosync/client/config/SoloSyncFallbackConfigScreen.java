@@ -80,6 +80,8 @@ public final class SoloSyncFallbackConfigScreen extends Screen {
                 return new TextComponent(value + "s");
             case MILLIS:
                 return new TextComponent(value + "ms");
+            case BLOCKS:
+                return new TranslatableComponent("solosync.configuration.unit.blocks", value);
             case DECIMAL_2:
                 return new TextComponent(String.format(Locale.ROOT, "%.2f", value.doubleValue()));
             case DEGREES:

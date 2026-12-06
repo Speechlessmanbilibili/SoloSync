@@ -325,4 +325,67 @@ public final class MobAnimationMath {
         float clamped = Math.max(-limit, Math.min(limit, diff));
         return referenceAngle + clamped;
     }
+
+    /** 山羊冲撞低头总刻数（原版 Goat.lowerHeadTick 上限为 20 刻） */
+    private static final float GOAT_RAMMING_MAX_TICKS = 20.0f;
+
+    /** 成年山羊冲撞最大低头俯角（单位为度，原版为 30 度） */
+    public static final float GOAT_RAMMING_MAX_DEGREES = 30.0f;
+
+    /** 26.1.2 与 26.3 幼年山羊冲撞最大低头俯角（单位为度，原版为 52.5 度） */
+    public static final float GOAT_RAMMING_BABY_MAX_DEGREES = 52.5f;
+
+    /**
+     * 计算成年山羊冲撞低头动作按局部刻平滑插值后的头部俯仰角（单位为弧度）。
+     * 修复原版 Goat.getRammingXHeadRot() 仅以整数 lowerHeadTick 计算导致的 20 FPS 阶梯顿挫。
+     */
+    public static float computeGoatRammingHeadRotRad(int prevLowerHeadTick, int currLowerHeadTick, float partialTick) {
+        return computeGoatRammingHeadRotRad(prevLowerHeadTick, currLowerHeadTick, partialTick, GOAT_RAMMING_MAX_DEGREES);
+    }
+
+    /**
+     * 计算山羊冲撞低头动作按局部刻平滑插值后的头部俯仰角（单位为弧度），支持区分成年（30 度）与 26.x 幼年（52.5 度）最大低头俯角。
+     */
+    public static float computeGoatRammingHeadRotRad(int prevLowerHeadTick, int currLowerHeadTick,
+                                                     float partialTick, float maxDegrees) {
+        float safePartial = Math.max(0.0f, Math.min(1.0f, partialTick));
+        float prevClamped = Math.max(0, Math.min(20, prevLowerHeadTick));
+        float currClamped = Math.max(0, Math.min(20, currLowerHeadTick));
+        float safeMaxDegrees = Float.isFinite(maxDegrees) ? Math.max(0.0f, maxDegrees) : GOAT_RAMMING_MAX_DEGREES;
+        float interp = prevClamped + safePartial * (currClamped - prevClamped);
+        return (interp / GOAT_RAMMING_MAX_TICKS) * safeMaxDegrees * (float) (Math.PI / 180.0);
+    }
+
+    /**
+     * 计算恶魂与快乐恶魂飞行控制器（MC-185626）在一个推力周期内的每刻平滑推力分量大小。
+     * 将原版每隔 2～6 刻施加一次的大脉冲均摊至周期内每一刻，严格保持单周期总冲量与稳态飞行均速不变。
+     *
+     * @param totalCycleImpulse 原版单次大脉冲幅值（1.16.5～1.21.1 为 0.1，26.x 为 FLYING_SPEED * 5 / 3）
+     * @param cycleTicks        本周期持续刻数（至少为 1，通常为 2～6）
+     * @return 每刻施加的平滑推力幅值
+     */
+    public static double computeSmoothGhastPerTickImpulse(double totalCycleImpulse, int cycleTicks) {
+        if (!Double.isFinite(totalCycleImpulse)) {
+            return 0.0;
+        }
+        int safeTicks = Math.max(1, cycleTicks);
+        return totalCycleImpulse / (double) safeTicks;
+    }
+
+    /**
+     * 将 60 FPS 基准下的每帧指数插值系数换算为帧率无关的连续插值系数（用于修复 1.16.5 鞘翅 MC-194080）。
+     * 当同一帧内重复渲染（deltaSeconds <= 0）时返回 0.0，避免多通道或阴影渲染重复推进导致翅膀抽搐。
+     *
+     * @param baseAlphaAt60Fps 60 FPS 下的参考单帧混合比例（如原版鞘翅为 0.1）
+     * @param deltaSeconds     距上次渲染流逝的秒数（内部钳制至 [0.0, 0.1] 秒）
+     * @return 当前帧应当使用的帧率无关混合比例 [0.0, 1.0]
+     */
+    public static double computeFramerateIndependentLerpAlpha(double baseAlphaAt60Fps, double deltaSeconds) {
+        if (!Double.isFinite(deltaSeconds) || deltaSeconds <= 0.0) {
+            return 0.0;
+        }
+        double safeBase = Math.max(0.0, Math.min(0.999, baseAlphaAt60Fps));
+        double clampedDt = Math.min(0.1, deltaSeconds);
+        return 1.0 - Math.pow(1.0 - safeBase, clampedDt * 60.0);
+    }
 }

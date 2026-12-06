@@ -620,4 +620,161 @@ class SoloSyncCoreTest {
             assertEquals(Math.cos(angle), tableCos, 2e-3, "大角度 cos 查表精度偏差过大: angle=" + angle);
         }
     }
+
+    @Test
+    void entitySyncLodPolicyCustomRangesBackpressureAndSanitizeWorkCorrectly() {
+        // 默认配置应开启 LOD，默认近处 48 格、中处 80 格，且恶魂飞行平滑默认开启
+        SoloSyncConfig defaults = new SoloSyncConfig();
+        assertTrue(defaults.entitySyncLod);
+        assertEquals(48L, defaults.entitySyncLodNearBlocks);
+        assertEquals(80L, defaults.entitySyncLodMidBlocks);
+        assertTrue(defaults.smoothGhastFlightAcceleration);
+        assertFalse(defaults.showDebugSyncHud);
+
+        // 跨字段不变量：中处距离小于近处距离时自动钳制为不小于近处距离
+        SoloSyncConfig cross = new SoloSyncConfig();
+        cross.entitySyncLodNearBlocks = 96L;
+        cross.entitySyncLodMidBlocks = 48L;
+        cross.sanitize();
+        assertEquals(96L, cross.entitySyncLodNearBlocks);
+        assertEquals(96L, cross.entitySyncLodMidBlocks);
+
+        // 正常负载下默认档位：<=48 格 1 刻、48～80 格 2 刻、>80 格回落原版 3 刻
+        assertEquals(1, EntitySyncLodPolicy.resolveServerInterval(3, true, 48.0 * 48.0, 48L, 80L, false));
+        assertEquals(2, EntitySyncLodPolicy.resolveServerInterval(3, true, 49.0 * 49.0, 48L, 80L, false));
+        assertEquals(2, EntitySyncLodPolicy.resolveServerInterval(3, true, 80.0 * 80.0, 48L, 80L, false));
+        assertEquals(3, EntitySyncLodPolicy.resolveServerInterval(3, true, 81.0 * 81.0, 48L, 80L, false));
+
+        // 1 刻实体绝不被降频；关闭 LOD 时全距离均为 1 刻
+        assertEquals(1, EntitySyncLodPolicy.resolveServerInterval(1, true, 200.0 * 200.0, 48L, 80L, true));
+        assertEquals(1, EntitySyncLodPolicy.resolveServerInterval(3, false, 200.0 * 200.0, 48L, 80L, true));
+
+        // 服务端 MSPT 背压（>60%）：默认 48/80 收缩为 24/48；极小近处值保底 16 格
+        assertFalse(EntitySyncLodPolicy.isBackpressureActive(29_000_000L, 50_000_000L));
+        assertTrue(EntitySyncLodPolicy.isBackpressureActive(31_000_000L, 50_000_000L));
+        assertEquals(24L, EntitySyncLodPolicy.effectiveNearBlocks(48L, true));
+        assertEquals(48L, EntitySyncLodPolicy.effectiveMidBlocks(48L, 80L, true));
+        assertEquals(16L, EntitySyncLodPolicy.effectiveNearBlocks(20L, true));
+        assertEquals(1, EntitySyncLodPolicy.resolveServerInterval(3, true, 24.0 * 24.0, 48L, 80L, true));
+        assertEquals(2, EntitySyncLodPolicy.resolveServerInterval(3, true, 40.0 * 40.0, 48L, 80L, true));
+        assertEquals(3, EntitySyncLodPolicy.resolveServerInterval(3, true, 60.0 * 60.0, 48L, 80L, true));
+
+        // 自定义大范围（64/128 格）与客户端插值步数精确匹配
+        assertEquals(1, EntitySyncLodPolicy.resolveClientLerpSteps(3, true, 60.0 * 60.0, 64L, 128L, false, 0.0f, 5.0f));
+        assertEquals(2, EntitySyncLodPolicy.resolveClientLerpSteps(3, true, 60.0 * 60.0, 64L, 128L, false, 0.0f, 60.0f));
+        assertEquals(2, EntitySyncLodPolicy.resolveClientLerpSteps(3, true, 100.0 * 100.0, 64L, 128L, false, 0.0f, 5.0f));
+        assertEquals(3, EntitySyncLodPolicy.resolveClientLerpSteps(3, true, 140.0 * 140.0, 64L, 128L, false, 0.0f, 5.0f));
+        assertEquals(2, EntitySyncLodPolicy.resolveClientHeadLerpSteps(3, true, 100.0 * 100.0, 64L, 128L, false));
+        assertEquals(3, EntitySyncLodPolicy.resolveClientHeadLerpSteps(3, true, 140.0 * 140.0, 64L, 128L, false));
+    }
+
+    @Test
+    void fallingBlockTwoPhaseCompileFenceAndChunkUnloadPreventFlickerAndLeaks() {
+        FallingBlockHoldTracker<String> tracker = new FallingBlockHoldTracker<>();
+
+        // 先模拟旧编译任务在沙子落地前启动
+        long staleCompileSeq = tracker.captureCompileStartSeq();
+
+        // 沙子落地登记挂起
+        tracker.holdLandedBlock("minecraft:overworld", 16, 64, 32, "minecraft:sand", 1000L);
+        assertEquals(1, tracker.getHeldCount());
+
+        // 旧编译任务完成上传：因其启动序号早于沙子落地序号，绝不能误释放挂起方块
+        tracker.markSectionUploaded("minecraft:overworld", 1, 4, 2, staleCompileSeq);
+        assertEquals(1, tracker.collectActiveAndPrune("minecraft:overworld", 1030L, 250L).size());
+
+        // 在沙子落地后启动的新编译任务完成上传：立即释放并回收区块段键
+        long freshCompileSeq = tracker.captureCompileStartSeq();
+        tracker.markSectionUploaded("minecraft:overworld", 1, 4, 2, freshCompileSeq);
+        assertTrue(tracker.collectActiveAndPrune("minecraft:overworld", 1040L, 250L).isEmpty());
+        assertEquals(0, tracker.getTrackedSectionCount());
+
+        // 同一区块段先后落地两块沙子：夹在两者间的编译任务仅释放第一块，保留第二块
+        tracker.holdLandedBlock("minecraft:overworld", 16, 64, 32, "minecraft:sand", 2000L);
+        long midCompileSeq = tracker.captureCompileStartSeq();
+        tracker.holdLandedBlock("minecraft:overworld", 16, 65, 32, "minecraft:sand", 2010L);
+        tracker.markSectionUploaded("minecraft:overworld", 1, 4, 2, midCompileSeq);
+        List<FallingBlockHoldTracker.HeldBlock<String>> remaining =
+                tracker.collectActiveAndPrune("minecraft:overworld", 2020L, 250L);
+        assertEquals(1, remaining.size());
+        assertEquals(65, remaining.get(0).blockY);
+
+        // 客户端卸载对应水平区块 (chunkX=1, chunkZ=2) 时，残留挂起条目与区块段键立即清空
+        tracker.holdLandedBlock("minecraft:overworld", 33, 64, 32, "minecraft:gravel", 2030L);
+        assertEquals(2, tracker.getHeldCount());
+        tracker.releaseChunk("minecraft:overworld", 1, 2);
+        assertEquals(1, tracker.getHeldCount());
+        assertEquals(1, tracker.getTrackedSectionCount());
+        tracker.releaseChunk("minecraft:overworld", 2, 2);
+        assertEquals(0, tracker.getHeldCount());
+        assertEquals(0, tracker.getTrackedSectionCount());
+    }
+
+    @Test
+    void lockstepTelemetryAndP1AnimationMathWorkCorrectly() {
+        SoloSyncConfig cfg = new SoloSyncConfig();
+        cfg.lockstepRecoverySeconds = 0.5;
+        SoloSyncConfig.setForTesting(cfg);
+
+        TickLockstepController controller = TickLockstepController.getInstance();
+        long tickNanos = SoloSyncConstants.DEFAULT_NANOS_PER_TICK;
+        long now = 50_000_000_000L;
+        controller.beginSingleplayerSession(now);
+        for (int i = 0; i < 15; i++) {
+            controller.beforeServerTick(now, tickNanos, false, false);
+            controller.afterServerTick(now + 4_000_000L, tickNanos, false);
+            controller.afterClientTick();
+            now += tickNanos;
+        }
+        assertTrue(controller.isLocked());
+        assertEquals(0L, controller.getUnlockCount());
+        assertFalse(controller.isBackpressureActive());
+
+        // 模拟单刻 35ms（>60% 目标刻长，尚未触发 1.15x 脱锁）：应激活背压但保持锁步
+        controller.beforeServerTick(now, tickNanos, false, false);
+        controller.afterServerTick(now + 35_000_000L, tickNanos, false);
+        assertTrue(controller.isLocked());
+        assertTrue(controller.isBackpressureActive());
+        String bpHud = controller.formatDebugHudLine(3);
+        assertTrue(bpHud.contains("LOCKED") && bpHud.contains("(BP)") && bpHud.contains("Hold 3"), bpHud);
+        controller.afterClientTick();
+        now += tickNanos;
+
+        // 模拟单刻 70ms 卡顿：触发脱锁并使 unlockCount 递增为 1，同时清零相位误差遥测
+        controller.beforeServerTick(now, tickNanos, false, false);
+        controller.afterServerTick(now + 70_000_000L, tickNanos, false);
+        assertFalse(controller.isLocked());
+        assertEquals(1L, controller.getUnlockCount());
+        assertEquals(1L, controller.snapshotTelemetry().unlockCount);
+        assertEquals(0L, controller.getLastPhaseErrorNanos());
+
+        // 结束会话后 unlockCount 与相位误差应一并归零，防止残留上一世界计数
+        controller.endSingleplayerSession();
+        assertEquals(0L, controller.getUnlockCount());
+        assertEquals(0L, controller.getLastPhaseErrorNanos());
+
+        // 山羊冲撞低头插值：成年 0->20 刻平滑对应 0°->30° 弧度，26.x 幼年对应 0°->52.5° 弧度
+        assertEquals(0.0f, MobAnimationMath.computeGoatRammingHeadRotRad(0, 0, 0.5f), 1e-6f);
+        float halfRad = MobAnimationMath.computeGoatRammingHeadRotRad(9, 10, 0.5f);
+        assertEquals((9.5f / 20.0f) * 30.0f * (float) (Math.PI / 180.0), halfRad, 1e-6f);
+        float fullRad = MobAnimationMath.computeGoatRammingHeadRotRad(20, 20, 1.0f);
+        assertEquals(30.0f * (float) (Math.PI / 180.0), fullRad, 1e-6f);
+        float babyFullRad = MobAnimationMath.computeGoatRammingHeadRotRad(
+                20, 20, 1.0f, MobAnimationMath.GOAT_RAMMING_BABY_MAX_DEGREES
+        );
+        assertEquals(52.5f * (float) (Math.PI / 180.0), babyFullRad, 1e-6f);
+
+        // 恶魂平滑飞行推力：总冲量严格守恒
+        for (int cycle = 1; cycle <= 6; cycle++) {
+            double slice = MobAnimationMath.computeSmoothGhastPerTickImpulse(0.1, cycle);
+            assertEquals(0.1, slice * cycle, 1e-12);
+        }
+
+        // 1.16.5 鞘翅帧率无关插值：60 FPS 精确等于 0.1；240 FPS 连跑 4 帧等价于 60 FPS 1 帧；同帧 dt=0 不推进
+        assertEquals(0.0, MobAnimationMath.computeFramerateIndependentLerpAlpha(0.1, 0.0), 1e-12);
+        assertEquals(0.1, MobAnimationMath.computeFramerateIndependentLerpAlpha(0.1, 1.0 / 60.0), 1e-9);
+        double alpha240 = MobAnimationMath.computeFramerateIndependentLerpAlpha(0.1, 1.0 / 240.0);
+        double remainingAfter4Frames = Math.pow(1.0 - alpha240, 4);
+        assertEquals(0.9, remainingAfter4Frames, 1e-9);
+    }
 }

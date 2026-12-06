@@ -1,7 +1,6 @@
 package dev.solosync.mixin.client;
 
 import dev.solosync.client.SoloSyncClientRuntime;
-import dev.solosync.core.MobAnimationMath;
 import dev.solosync.core.SoloSyncConfig;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -63,7 +62,8 @@ public abstract class ClientPacketListenerMixin {
     )
     private void solosync$applyZeroTickHeadRotate(Entity entity, float yHeadRot, int steps) {
         if (SoloSyncClientRuntime.isZeroTickSyncActive() && !(entity instanceof LocalPlayer)) {
-            entity.lerpHeadTo(yHeadRot, 1);
+            int resolved = SoloSyncClientRuntime.resolveClientHeadLerpSteps(entity, steps);
+            entity.lerpHeadTo(yHeadRot, resolved);
             return;
         }
         entity.lerpHeadTo(yHeadRot, steps);
@@ -133,7 +133,7 @@ public abstract class ClientPacketListenerMixin {
             entity.lerpTo(x, y, z, yRot, xRot, 1);
             return;
         }
-        int zeroTickSteps = MobAnimationMath.chooseZeroTickSteps(entity.getYRot(), yRot);
-        entity.lerpTo(x, y, z, yRot, xRot, zeroTickSteps);
+        int resolvedSteps = SoloSyncClientRuntime.resolveClientLerpSteps(entity, steps, yRot);
+        entity.lerpTo(x, y, z, yRot, xRot, resolvedSteps);
     }
 }

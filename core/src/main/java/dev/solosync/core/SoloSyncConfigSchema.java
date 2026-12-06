@@ -40,6 +40,9 @@ public final class SoloSyncConfigSchema {
     /** 1.16.5 至 26.3 版本合集 */
     public static final int MC_1_16_5_PLUS = MC_1_16_5 | MC_1_20_1 | MC_1_21_1 | MC_26_1_2 | MC_26_3;
 
+    /** 1.20.1 至 26.3 版本合集 */
+    public static final int MC_1_20_1_PLUS = MC_1_20_1 | MC_1_21_1 | MC_26_1_2 | MC_26_3;
+
     /** 1.12.2 至 26.1.2 版本合集 */
     public static final int MC_1_12_2_TO_26_1_2 = MC_1_12_2 | MC_1_16_5 | MC_1_20_1 | MC_1_21_1 | MC_26_1_2;
 
@@ -80,6 +83,7 @@ public final class SoloSyncConfigSchema {
         PLAIN,
         SECONDS,
         MILLIS,
+        BLOCKS,
         DECIMAL_2,
         DEGREES,
         TRANSLATED_CHOICE
@@ -266,6 +270,20 @@ public final class SoloSyncConfigSchema {
                 c -> c.nanosecondPhaseLockedTimer, (c, v) -> c.nanosecondPhaseLockedTimer = v));
         list.add(new BoolOption("syncEntityPositionsEveryTick", Category.SYNC, ALL_VERSIONS, true,
                 c -> c.syncEntityPositionsEveryTick, (c, v) -> c.syncEntityPositionsEveryTick = v));
+        list.add(new BoolOption("entitySyncLod", Category.SYNC, ALL_VERSIONS, true,
+                c -> c.entitySyncLod, (c, v) -> c.entitySyncLod = v));
+        list.add(new LongOption("entitySyncLodNearBlocks", Category.SYNC, ALL_VERSIONS,
+                SoloSyncConstants.DEFAULT_ENTITY_SYNC_LOD_NEAR_BLOCKS,
+                SoloSyncConstants.MIN_ENTITY_SYNC_LOD_NEAR_BLOCKS,
+                SoloSyncConstants.MAX_ENTITY_SYNC_LOD_NEAR_BLOCKS, 4L,
+                Arrays.asList(16L, 24L, 32L, 48L, 64L, 80L, 96L, 128L), DisplayFormat.BLOCKS,
+                c -> c.entitySyncLodNearBlocks, (c, v) -> c.entitySyncLodNearBlocks = v));
+        list.add(new LongOption("entitySyncLodMidBlocks", Category.SYNC, ALL_VERSIONS,
+                SoloSyncConstants.DEFAULT_ENTITY_SYNC_LOD_MID_BLOCKS,
+                SoloSyncConstants.MIN_ENTITY_SYNC_LOD_MID_BLOCKS,
+                SoloSyncConstants.MAX_ENTITY_SYNC_LOD_MID_BLOCKS, 4L,
+                Arrays.asList(24L, 32L, 48L, 64L, 80L, 96L, 128L, 160L, 192L), DisplayFormat.BLOCKS,
+                c -> c.entitySyncLodMidBlocks, (c, v) -> c.entitySyncLodMidBlocks = v));
         list.add(new BoolOption("deferEntitySyncAfterTick", Category.SYNC, MC_1_16_5_PLUS, true,
                 c -> c.deferEntitySyncAfterTick, (c, v) -> c.deferEntitySyncAfterTick = v));
         list.add(new BoolOption("zeroTickEntitySync", Category.SYNC, ALL_VERSIONS, true,
@@ -310,6 +328,10 @@ public final class SoloSyncConfigSchema {
                 c -> c.ghastSwellStyle, (c, v) -> c.ghastSwellStyle = v));
         list.add(new BoolOption("ghastFireballMouthSpawn", Category.MOB_ANIMATION, ALL_VERSIONS, true,
                 c -> c.ghastFireballMouthSpawn, (c, v) -> c.ghastFireballMouthSpawn = v));
+        list.add(new BoolOption("smoothGhastFlightAcceleration", Category.MOB_ANIMATION, MC_1_16_5_PLUS, true,
+                c -> c.smoothGhastFlightAcceleration, (c, v) -> c.smoothGhastFlightAcceleration = v));
+        list.add(new BoolOption("smoothGoatRammingAnimation", Category.MOB_ANIMATION, MC_1_20_1_PLUS, true,
+                c -> c.smoothGoatRammingAnimation, (c, v) -> c.smoothGoatRammingAnimation = v));
         list.add(new BoolOption("fixWitherFarTargetYawJitter", Category.MOB_ANIMATION, ALL_VERSIONS, true,
                 c -> c.fixWitherFarTargetYawJitter, (c, v) -> c.fixWitherFarTargetYawJitter = v));
         list.add(new BoolOption("fixWitherModelAndHeads", Category.MOB_ANIMATION, ALL_VERSIONS, true,
@@ -354,10 +376,22 @@ public final class SoloSyncConfigSchema {
                 c -> c.fixExperienceOrbJitter, (c, v) -> c.fixExperienceOrbJitter = v));
         list.add(new BoolOption("smoothSquidMovement", Category.VANILLA_FIXES, MC_1_12_2_TO_1_21_1, true,
                 c -> c.smoothSquidMovement, (c, v) -> c.smoothSquidMovement = v));
+        list.add(new BoolOption("smoothSpawnerMobSpin", Category.VANILLA_FIXES, ALL_VERSIONS, true,
+                c -> c.smoothSpawnerMobSpin, (c, v) -> c.smoothSpawnerMobSpin = v));
+        list.add(new BoolOption("fixCapeSpawnAndElytraJitter", Category.VANILLA_FIXES, ALL_VERSIONS, true,
+                c -> c.fixCapeSpawnAndElytraJitter, (c, v) -> c.fixCapeSpawnAndElytraJitter = v));
+        list.add(new BoolOption("smoothSwimPitchTransition", Category.VANILLA_FIXES, MC_1_16_5_AND_1_20_1, true,
+                c -> c.smoothSwimPitchTransition, (c, v) -> c.smoothSwimPitchTransition = v));
+        list.add(new BoolOption("fix112GuiEnchantmentAndHeadLerp", Category.VANILLA_FIXES, MC_1_12_2, true,
+                c -> c.fix112GuiEnchantmentAndHeadLerp, (c, v) -> c.fix112GuiEnchantmentAndHeadLerp = v));
+        list.add(new BoolOption("fixSkeletonStrafingLookJitter", Category.VANILLA_FIXES, ALL_VERSIONS, true,
+                c -> c.fixSkeletonStrafingLookJitter, (c, v) -> c.fixSkeletonStrafingLookJitter = v));
 
         // === debug 分组 ===
         list.add(new BoolOption("renderServerHitboxes", Category.DEBUG, ALL_VERSIONS, false,
                 c -> c.renderServerHitboxes, (c, v) -> c.renderServerHitboxes = v));
+        list.add(new BoolOption("showDebugSyncHud", Category.DEBUG, ALL_VERSIONS, false,
+                c -> c.showDebugSyncHud, (c, v) -> c.showDebugSyncHud = v));
 
         ALL_OPTIONS = Collections.unmodifiableList(list);
     }
@@ -399,10 +433,13 @@ public final class SoloSyncConfigSchema {
         }
     }
 
-    /** 按 Schema 统一校验与钳制全部配置字段 */
+    /** 按 Schema 统一校验与钳制全部配置字段，并维护跨字段单调不变量（中处距离不小于近处距离） */
     public static void sanitizeValues(SoloSyncConfig cfg) {
         for (OptionSpec<?> opt : ALL_OPTIONS) {
             opt.sanitize(cfg);
+        }
+        if (cfg.entitySyncLodMidBlocks < cfg.entitySyncLodNearBlocks) {
+            cfg.entitySyncLodMidBlocks = cfg.entitySyncLodNearBlocks;
         }
     }
 

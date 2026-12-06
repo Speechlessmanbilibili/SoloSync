@@ -40,6 +40,15 @@ public final class SoloSyncConfig {
     /** 单人模式下是否强制每刻推送全部实体位置 */
     public boolean syncEntityPositionsEveryTick = true;
 
+    /** 单人每刻实体同步是否启用距离分级 LOD 与服务端高负载背压，避免重型刷怪塔与大规模牧场无谓开销 */
+    public boolean entitySyncLod = true;
+
+    /** 单人实体同步 LOD 近处全频（每 1 刻同步）距离半径（单位为格，范围 16～128） */
+    public long entitySyncLodNearBlocks = SoloSyncConstants.DEFAULT_ENTITY_SYNC_LOD_NEAR_BLOCKS;
+
+    /** 单人实体同步 LOD 中处半频（每 2 刻同步）距离半径（单位为格，范围 24～192，且自动不小于近处距离） */
+    public long entitySyncLodMidBlocks = SoloSyncConstants.DEFAULT_ENTITY_SYNC_LOD_MID_BLOCKS;
+
     /** 单人模式下是否将服务端实体位置同步延后至实体逻辑刻完成后再发送，消除固有 1 刻（50 ms）管线滞后 */
     public boolean deferEntitySyncAfterTick = true;
 
@@ -88,6 +97,12 @@ public final class SoloSyncConfig {
     /** 是否修正恶魂火球从嘴部前方位置生成 */
     public boolean ghastFireballMouthSpawn = true;
 
+    /** 是否将恶魂与快乐恶魂飞行控制器的每隔 2～6 刻单次大脉冲均摊为每刻平滑推力，总冲量与均速保持不变（MC-185626，1.16.5 至 26.3） */
+    public boolean smoothGhastFlightAcceleration = true;
+
+    /** 是否为山羊冲撞低头动作补齐局部刻平滑插值（1.20.1 至 26.3） */
+    public boolean smoothGoatRammingAnimation = true;
+
     /** 是否修复凋灵追击远距目标时左右频繁抖动偏航（MC-272049） */
     public boolean fixWitherFarTargetYawJitter = true;
 
@@ -99,6 +114,9 @@ public final class SoloSyncConfig {
 
     /** 调试选项：在单人模式开启原版碰撞箱显示时额外绘制服务端实体真实碰撞箱 */
     public boolean renderServerHitboxes = false;
+
+    /** 调试选项：在 F3 调试屏幕左侧附加单行 SoloSync 同步状态、MSPT、相位误差、脱锁计数与 LOD 遥测信息 */
+    public boolean showDebugSyncHud = false;
 
     /** 是否修复近战击退冲量与位移同步跨刻错拍导致的 1～4 刻滞后（MC-297196，全版本生效） */
     public boolean fixKnockbackSyncDelay = true;
@@ -147,6 +165,21 @@ public final class SoloSyncConfig {
 
     /** 是否平滑修复 1.12.2 至 1.21.1 鱿鱼及发光鱿鱼的水中移动顿挫（MC-225422） */
     public boolean smoothSquidMovement = true;
+
+    /** 是否修复刷怪笼与试炼刷怪笼内部展示生物因重复传入局部刻导致的抖动抽搐（MC-111339，全版本生效） */
+    public boolean smoothSpawnerMobSpin = true;
+
+    /** 是否修复玩家出生与重生首刻披风甩动（MC-238971，全版本），并在 1.16.5 同步修复披风缺失局部刻插值（MC-127749）与鞘翅翅膀帧率相关抽搐（MC-194080） */
+    public boolean fixCapeSpawnAndElytraJitter = true;
+
+    /** 是否修复 1.16.5 与 1.20.1 玩家游泳俯仰角未按局部刻插值导致的抽搐（MC-262804） */
+    public boolean smoothSwimPitchTransition = true;
+
+    /** 是否修复 1.12.2 附魔台 3D 书动画误用 getTickLength（MC-121719）及实体头部旋转缺少客户端插值（MC-105139） */
+    public boolean fix112GuiEnchantmentAndHeadLerp = true;
+
+    /** 是否修复骷髅等远程弓手生物在侧移攻击时绕过视线控制器导致的头部抽搐回正（MC-121706，全版本生效） */
+    public boolean fixSkeletonStrafingLookJitter = true;
 
     /**
      * 获取当前生效的全局配置实例。

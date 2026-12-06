@@ -1,12 +1,16 @@
 package dev.solosync.mixin;
 
+import dev.solosync.core.EntitySyncLodPolicy;
 import dev.solosync.core.SoloSyncConfig;
+import dev.solosync.core.TickLockstepController;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerEntity;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.UpdateInterval;
 import net.minecraft.world.entity.projectile.Projectile;
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -16,12 +20,18 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.List;
+
 /**
  * 26.3 服务端实体同步节流优化 Mixin。
- * 适配 26.3 的 UpdateInterval，涵盖单人每刻同步、近战击退跨刻跟进（MC-297196）与弹射物首刻同步。
+ * 适配 26.3 的 UpdateInterval，涵盖单人距离分级 LOD 与背压同步、teleportDelay 原版速率保护、
+ * 近战击退跨刻跟进（MC-297196）与弹射物首刻同步。
  */
 @Mixin(ServerEntity.class)
 public abstract class ServerEntityMixin {
+
+    /** 静止挂件等极低频实体的原版同步周期阈值 */
+    private static final int STATIC_ENTITY_INTERVAL_THRESHOLD = 1000;
 
     @Shadow
     @Final
@@ -34,11 +44,28 @@ public abstract class ServerEntityMixin {
     @Shadow
     private int tickCount;
 
+    @Shadow
+    private int teleportDelay;
+
     @Unique
     private int solosync$impulseFollowUpTicks = 0;
 
+    /** 标记本刻是否由 SoloSync 缩短了同步周期 */
+    @Unique
+    private boolean solosync$boostedThisTick = false;
+
+    /** 本刻生效的原版实体同步周期，用于分桶维持 teleportDelay 原版推进速率 */
+    @Unique
+    private int solosync$currentVanillaInterval = 1;
+
+    /** 上一次允许推进 teleportDelay 时的原版周期桶编号（tickCount / vanillaInterval） */
+    @Unique
+    private int solosync$lastTeleportBucket = -1;
+
     @Inject(method = "sendChanges", at = @At("HEAD"))
     private void solosync$trackKnockbackImpulse(CallbackInfo ci) {
+        this.solosync$boostedThisTick = false;
+        this.solosync$currentVanillaInterval = 1;
         if (SoloSyncConfig.get().fixKnockbackSyncDelay && this.entity.needsSync) {
             this.solosync$impulseFollowUpTicks = 2;
         }
@@ -55,24 +82,83 @@ public abstract class ServerEntityMixin {
         if (interval == UpdateInterval.NEVER) {
             return false;
         }
+        int vanillaInterval = this.entity.getType().updateInterval();
+        if (vanillaInterval <= 0 || vanillaInterval >= STATIC_ENTITY_INTERVAL_THRESHOLD) {
+            return interval.test(currentTickCount);
+        }
+        this.solosync$currentVanillaInterval = vanillaInterval;
+
         SoloSyncConfig cfg = SoloSyncConfig.get();
+        int effectiveInterval = vanillaInterval;
         MinecraftServer server = this.level.getServer();
         if (cfg.syncEntityPositionsEveryTick && server.isSingleplayer() && !server.isPublished()) {
-            return true;
+            double nearestDistSq = cfg.entitySyncLod ? this.solosync$nearestPlayerDistanceSqr() : 0.0;
+            boolean backpressure = cfg.entitySyncLod && TickLockstepController.getInstance().isBackpressureActive();
+            effectiveInterval = EntitySyncLodPolicy.resolveServerInterval(
+                    vanillaInterval, cfg.entitySyncLod, nearestDistSq,
+                    cfg.entitySyncLodNearBlocks, cfg.entitySyncLodMidBlocks, backpressure
+            );
         }
         if (cfg.fixKnockbackSyncDelay && this.solosync$impulseFollowUpTicks > 0) {
-            return true;
+            effectiveInterval = 1;
+        } else if (cfg.fixEntitySpawnPhase && this.entity instanceof Projectile && this.tickCount <= 2) {
+            effectiveInterval = 1;
         }
-        if (cfg.fixEntitySpawnPhase && this.entity instanceof Projectile && this.tickCount <= 2) {
-            return true;
+
+        if (effectiveInterval < vanillaInterval) {
+            if (!this.entity.needsSync && !this.entity.getEntityData().isDirty()) {
+                this.solosync$boostedThisTick = true;
+            }
+            // 使用均匀取模节拍（如中档稳定 2-2-2 刻），避免同时响应原版 3 刻与 2 刻造成 2-1-1 不均节奏
+            return (currentTickCount % effectiveInterval) == 0;
         }
         return interval.test(currentTickCount);
     }
 
+    @Redirect(
+            method = "sendChanges",
+            at = @At(
+                    value = "FIELD",
+                    target = "Lnet/minecraft/server/level/ServerEntity;teleportDelay:I",
+                    opcode = Opcodes.PUTFIELD,
+                    ordinal = 0
+            )
+    )
+    private void solosync$preserveTeleportDelayCadence(ServerEntity instance, int newValue) {
+        if (newValue <= this.teleportDelay || this.solosync$currentVanillaInterval <= 1) {
+            this.teleportDelay = newValue;
+            return;
+        }
+        int bucket = this.tickCount / this.solosync$currentVanillaInterval;
+        if (this.solosync$boostedThisTick && bucket == this.solosync$lastTeleportBucket) {
+            return;
+        }
+        this.solosync$lastTeleportBucket = bucket;
+        this.teleportDelay = newValue;
+    }
+
     @Inject(method = "sendChanges", at = @At("TAIL"))
     private void solosync$decayImpulseFollowUp(CallbackInfo ci) {
+        this.solosync$boostedThisTick = false;
         if (this.solosync$impulseFollowUpTicks > 0) {
             this.solosync$impulseFollowUpTicks--;
         }
+    }
+
+    @Unique
+    private double solosync$nearestPlayerDistanceSqr() {
+        List<ServerPlayer> players = this.level.players();
+        int count = players.size();
+        if (count == 0) {
+            return Double.NaN;
+        }
+        double best = Double.POSITIVE_INFINITY;
+        for (int i = 0; i < count; i++) {
+            double d = this.entity.distanceToSqr(players.get(i));
+            if (d < best) {
+                best = d;
+            }
+        }
+        return best;
     }
 }

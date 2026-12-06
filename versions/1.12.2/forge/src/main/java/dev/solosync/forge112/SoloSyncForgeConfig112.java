@@ -63,6 +63,16 @@ public final class SoloSyncForgeConfig112 {
             }
         }
 
+        long rawMid = cfg.entitySyncLodMidBlocks;
+        cfg.sanitize();
+        if (cfg.entitySyncLodMidBlocks != rawMid) {
+            Property midProp = config.get(
+                    SoloSyncConfigSchema.Category.SYNC.key,
+                    "entitySyncLodMidBlocks",
+                    (int) cfg.entitySyncLodMidBlocks
+            );
+            midProp.set((int) cfg.entitySyncLodMidBlocks);
+        }
         if (config.hasChanged()) {
             config.save();
         }

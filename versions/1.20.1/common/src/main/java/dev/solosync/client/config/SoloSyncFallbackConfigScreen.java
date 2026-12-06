@@ -71,6 +71,7 @@ public final class SoloSyncFallbackConfigScreen extends Screen {
         return switch (format) {
             case SECONDS -> Component.literal(value + "s");
             case MILLIS -> Component.literal(value + "ms");
+            case BLOCKS -> Component.translatable("solosync.configuration.unit.blocks", value);
             case DECIMAL_2 -> Component.literal(String.format(Locale.ROOT, "%.2f", value.doubleValue()));
             case DEGREES -> Component.literal(value.intValue() + "°");
             default -> Component.literal(String.valueOf(value));

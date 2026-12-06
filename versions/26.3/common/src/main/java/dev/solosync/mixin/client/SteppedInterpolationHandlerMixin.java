@@ -2,7 +2,6 @@ package dev.solosync.mixin.client;
 
 import dev.solosync.access.SteppedInterpolationDataAccessor;
 import dev.solosync.client.SoloSyncClientRuntime;
-import dev.solosync.core.MobAnimationMath;
 import dev.solosync.core.SoloSyncConfig;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.PositionAndRotation;
@@ -43,11 +42,10 @@ public abstract class SteppedInterpolationHandlerMixin extends AbstractInterpola
     @ModifyVariable(method = "startInterpolating", at = @At("HEAD"), argsOnly = true, ordinal = 0)
     private PositionPath solosync$simplifyPathOnZeroTick(PositionPath path) {
         if (!this.entity.level().isClientSide()
-                || !SoloSyncClientRuntime.isZeroTickSyncActive()
-                || this.entity instanceof LocalPlayer) {
+                || !SoloSyncClientRuntime.isEntityInNearSyncLod(this.entity)) {
             return path;
         }
-        // 单人每刻同步下直接向最新终点做短步到达，避免冗余历史路径段拉出额外滞后
+        // 仅在单人近处每刻同步下直接向最新终点做短步到达，中远距 LOD 保留原版多点路径避免折线抽搐
         return PositionPath.of(path.endPosition());
     }
 
@@ -63,7 +61,16 @@ public abstract class SteppedInterpolationHandlerMixin extends AbstractInterpola
             return;
         }
         if (SoloSyncClientRuntime.isZeroTickSyncActive()) {
-            this.interpolationSteps = MobAnimationMath.chooseZeroTickSteps(this.entity.getYRot(), yRot);
+            int resolved = SoloSyncClientRuntime.resolveClientLerpSteps(
+                    this.entity, this.solosync$originalSteps, yRot
+            );
+            // 中远距 LOD（2 刻或原版周期）与关闭每刻同步时仍需为 26.3 保留 +1 刻防断流缓冲（MC-311974）
+            if (!SoloSyncClientRuntime.isEntityInNearSyncLod(this.entity)
+                    && SoloSyncConfig.get().fix263StepInterpolationStutter) {
+                this.interpolationSteps = Math.max(1, resolved) + 1;
+            } else {
+                this.interpolationSteps = resolved;
+            }
             return;
         }
         // 非单人每刻同步下，为 26.3 原版仅等于 updateInterval 的插值窗口补充 1 刻防断流缓冲（MC-311974）

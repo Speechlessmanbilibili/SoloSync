@@ -1,5 +1,6 @@
 package dev.solosync.core;
 
+import java.util.Locale;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -105,6 +106,42 @@ public final class TickLockstepController {
         }
     }
 
+    /** F3 调试界面与测试专用的只读遥测快照（热路径零分配，仅在主动查询时构造） */
+    public static final class TelemetrySnapshot {
+        public final boolean singleplayerSessionActive;
+        public final boolean locked;
+        public final boolean paused;
+        public final boolean frozen;
+        public final boolean lanPublished;
+        public final boolean backpressureActive;
+        public final long lastServerTickDurationNanos;
+        public final long targetTickNanos;
+        public final long lastPhaseErrorNanos;
+        public final long unlockCount;
+
+        public TelemetrySnapshot(boolean singleplayerSessionActive,
+                                 boolean locked,
+                                 boolean paused,
+                                 boolean frozen,
+                                 boolean lanPublished,
+                                 boolean backpressureActive,
+                                 long lastServerTickDurationNanos,
+                                 long targetTickNanos,
+                                 long lastPhaseErrorNanos,
+                                 long unlockCount) {
+            this.singleplayerSessionActive = singleplayerSessionActive;
+            this.locked = locked;
+            this.paused = paused;
+            this.frozen = frozen;
+            this.lanPublished = lanPublished;
+            this.backpressureActive = backpressureActive;
+            this.lastServerTickDurationNanos = lastServerTickDurationNanos;
+            this.targetTickNanos = targetTickNanos;
+            this.lastPhaseErrorNanos = lastPhaseErrorNanos;
+            this.unlockCount = unlockCount;
+        }
+    }
+
     /** 使用 ReentrantLock + Condition.awaitNanos 替代 Object.wait(ms, ns)，规避 Windows 下非零纳秒进位 1 毫秒的抖动 */
     private final ReentrantLock lock = new ReentrantLock();
     private final Condition stateChanged = lock.newCondition();
@@ -115,6 +152,9 @@ public final class TickLockstepController {
     private volatile boolean paused = false;
     private volatile boolean frozen = false;
     private volatile long targetTickNanos = SoloSyncConstants.DEFAULT_NANOS_PER_TICK;
+    private volatile long lastServerTickDurationSnapshotNanos = 0L;
+    private volatile long lastPhaseErrorNanos = 0L;
+    private volatile long unlockCount = 0L;
 
     private long serverTickSeq = 0L;
     private long consumedServerTickSeq = 0L;
@@ -160,6 +200,9 @@ public final class TickLockstepController {
             serverPhaseAnchorNanos = 0L;
             hasServerPhaseAnchor = false;
             lastServerTickDurationNanos = 0L;
+            lastServerTickDurationSnapshotNanos = 0L;
+            lastPhaseErrorNanos = 0L;
+            unlockCount = 0L;
             lastServerWaitNanos = 0L;
             stableSinceNanos = nowNanos;
             hasStableSince = true;
@@ -186,6 +229,10 @@ public final class TickLockstepController {
             hasPrevServerTickStart = false;
             hasLastServerTickEnd = false;
             hasServerPhaseAnchor = false;
+            lastServerTickDurationNanos = 0L;
+            lastServerTickDurationSnapshotNanos = 0L;
+            lastPhaseErrorNanos = 0L;
+            unlockCount = 0L;
             microWaitedForServerSeq = -1L;
             stateChanged.signalAll();
         } finally {
@@ -209,6 +256,7 @@ public final class TickLockstepController {
                 this.hasStableSince = false;
                 this.hasPrevServerTickStart = false;
                 this.hasServerPhaseAnchor = false;
+                this.lastPhaseErrorNanos = 0L;
                 this.microWaitedForServerSeq = -1L;
             } else {
                 this.hasPrevServerTickStart = false;
@@ -237,6 +285,7 @@ public final class TickLockstepController {
                 hasPrevServerTickStart = false;
                 hasLastServerTickEnd = false;
                 hasServerPhaseAnchor = false;
+                lastPhaseErrorNanos = 0L;
                 microWaitedForServerSeq = -1L;
             } else {
                 // 取消暂停后重置间隔与锁相基准，避免把暂停时长误判为服务端卡顿
@@ -331,6 +380,7 @@ public final class TickLockstepController {
             long start = hasLastServerTickStart ? lastServerTickStartNanos : nowNanos;
             long duration = Math.max(0L, nowNanos - start);
             lastServerTickDurationNanos = duration;
+            lastServerTickDurationSnapshotNanos = duration;
             lastServerTickEndNanos = nowNanos;
             hasLastServerTickEnd = true;
 
@@ -353,9 +403,7 @@ public final class TickLockstepController {
                 hasServerPhaseAnchor = false;
             } else if (cfg.unlockOnServerLag && (durationLag || intervalLag)) {
                 // 服务端掉出目标 TPS，立刻解除锁步以保障客户端 FPS 与相机跟手度
-                locked = false;
-                hasStableSince = false;
-                hasServerPhaseAnchor = false;
+                unlockForLagLocked();
             } else {
                 // 服务端未卡顿：累计连续稳定时长，满设定秒数（默认 3 秒）后进入锁步
                 if (!locked) {
@@ -429,9 +477,7 @@ public final class TickLockstepController {
 
             // 客户端已经等满时间窗但服务端仍未产出新一刻：在允许脱锁模式下立刻脱锁并放行渲染
             if (cfg.unlockOnServerLag) {
-                locked = false;
-                hasStableSince = false;
-                hasServerPhaseAnchor = false;
+                unlockForLagLocked();
                 stateChanged.signalAll();
                 return ClientTickDecision.PROCEED_FREE;
             }
@@ -510,10 +556,7 @@ public final class TickLockstepController {
                     : 0L;
 
             if (cfg.unlockOnServerLag && sinceLastServerEnd > stallThresholdNanos) {
-                locked = false;
-                hasStableSince = false;
-                hasServerPhaseAnchor = false;
-                microWaitedForServerSeq = -1L;
+                unlockForLagLocked();
                 stateChanged.signalAll();
                 return ClientTickSchedule.keep(vanillaTicks);
             }
@@ -560,10 +603,7 @@ public final class TickLockstepController {
 
             long effectiveSinceLastEnd = sinceLastServerEnd + waitedNanos;
             if (cfg.unlockOnServerLag && effectiveSinceLastEnd > stallThresholdNanos) {
-                locked = false;
-                hasStableSince = false;
-                hasServerPhaseAnchor = false;
-                microWaitedForServerSeq = -1L;
+                unlockForLagLocked();
                 stateChanged.signalAll();
                 return ClientTickSchedule.keep(vanillaTicks);
             }
@@ -602,12 +642,104 @@ public final class TickLockstepController {
 
     /** 最近一次服务端刻耗时（纳秒） */
     public long getLastServerTickDurationNanos() {
+        return lastServerTickDurationSnapshotNanos;
+    }
+
+    /** 当前服务端是否处于 MSPT 高负载背压状态（无锁零分配，供 LOD 策略热路径直接读取） */
+    public boolean isBackpressureActive() {
+        return singleplayerSessionActive
+                && !lanPublished
+                && EntitySyncLodPolicy.isBackpressureActive(lastServerTickDurationSnapshotNanos, targetTickNanos);
+    }
+
+    /** 累计因服务端卡顿触发的脱锁次数 */
+    public long getUnlockCount() {
+        return unlockCount;
+    }
+
+    /** 最近一次锁相环观测到的相位误差（纳秒，带正负号） */
+    public long getLastPhaseErrorNanos() {
+        return lastPhaseErrorNanos;
+    }
+
+    /** 构造当前同步遥测快照（仅在 F3 调试页或单元测试主动调用时分配对象） */
+    public TelemetrySnapshot snapshotTelemetry() {
         lock.lock();
         try {
-            return lastServerTickDurationNanos;
+            boolean bp = singleplayerSessionActive && !lanPublished
+                    && EntitySyncLodPolicy.isBackpressureActive(lastServerTickDurationNanos, targetTickNanos);
+            return new TelemetrySnapshot(
+                    singleplayerSessionActive,
+                    isLocked(),
+                    paused,
+                    frozen,
+                    lanPublished,
+                    bp,
+                    lastServerTickDurationNanos,
+                    targetTickNanos,
+                    lastPhaseErrorNanos,
+                    unlockCount
+            );
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * 格式化单行 F3 调试遥测文本，展示锁步状态、服务端 MSPT、锁相误差、脱锁次数、LOD 有效距离与下落方块挂起数。
+     */
+    public String formatDebugHudLine(int heldFallingBlocks) {
+        TelemetrySnapshot snap = snapshotTelemetry();
+        SoloSyncConfig cfg = SoloSyncConfig.get();
+        int safeHeld = Math.max(0, heldFallingBlocks);
+        if (!snap.singleplayerSessionActive) {
+            return String.format(Locale.ROOT, "SoloSync: MULTIPLAYER | Hold %d", safeHeld);
+        }
+        String state;
+        if (snap.lanPublished) {
+            state = "LAN-OFF";
+        } else if (!cfg.tickLockstep) {
+            state = "FREE";
+        } else if (snap.frozen) {
+            state = "FROZEN";
+        } else if (snap.paused) {
+            state = "PAUSED";
+        } else if (snap.locked) {
+            state = "LOCKED";
+        } else {
+            state = "UNLOCKED";
+        }
+        double mspt = snap.lastServerTickDurationNanos / 1_000_000.0;
+        double targetMs = snap.targetTickNanos / 1_000_000.0;
+        double phaseMs = snap.lastPhaseErrorNanos / 1_000_000.0;
+        String lodDesc;
+        if (!cfg.syncEntityPositionsEveryTick) {
+            lodDesc = "VANILLA";
+        } else if (!cfg.entitySyncLod) {
+            lodDesc = "FULL";
+        } else {
+            long effNear = EntitySyncLodPolicy.effectiveNearBlocks(cfg.entitySyncLodNearBlocks, snap.backpressureActive);
+            long effMid = EntitySyncLodPolicy.effectiveMidBlocks(
+                    cfg.entitySyncLodNearBlocks, cfg.entitySyncLodMidBlocks, snap.backpressureActive
+            );
+            lodDesc = snap.backpressureActive ? (effNear + "/" + effMid + "(BP)") : (effNear + "/" + effMid);
+        }
+        return String.format(
+                Locale.ROOT,
+                "SoloSync: %s | MSPT %.1f/%.1fms | Phase %+.2fms | Unlocks %d | LOD %s | Hold %d",
+                state, mspt, targetMs, phaseMs, snap.unlockCount, lodDesc, safeHeld
+        );
+    }
+
+    private void unlockForLagLocked() {
+        if (locked) {
+            unlockCount++;
+        }
+        locked = false;
+        hasStableSince = false;
+        hasServerPhaseAnchor = false;
+        lastPhaseErrorNanos = 0L;
+        microWaitedForServerSeq = -1L;
     }
 
     /** 当前锁相锚点纳秒时间戳（未初始化时返回 0，请结合 {@link #hasServerPhaseAnchor()} 判定） */
@@ -659,10 +791,12 @@ public final class TickLockstepController {
         long expected = serverPhaseAnchorNanos + targetTickNanos;
         long error = nowNanos - expected;
         if (Math.abs(error) > targetTickNanos / 2L) {
-            // 相位偏移过大（例如切换维度、长暂停恢复或 /tick rate 突变）时直接重锚
+            // 相位偏移过大（例如切换维度、长暂停恢复或 /tick rate 突变）时直接重锚并清零误差遥测
             serverPhaseAnchorNanos = nowNanos;
+            lastPhaseErrorNanos = 0L;
             return;
         }
+        lastPhaseErrorNanos = error;
         long updated = expected + (long) (error * PHASE_PLL_ALPHA);
         // 锚点不得超前于当前真实时间，确保客户端立即消费时计算出的局部刻恒为非负
         serverPhaseAnchorNanos = (nowNanos - updated) >= 0L ? updated : nowNanos;

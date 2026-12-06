@@ -78,10 +78,13 @@ public final class FallingBlockHoldTracker<S> {
         public final S blockState;
         public final SectionKey sectionKey;
         public final long capturedRevision;
+        /** 登记挂起时的单调栅栏序号，用于两阶段编译栅栏屏蔽更早启动的过期重建任务 */
+        public final long createdFenceSeq;
         public final long createdAtMillis;
 
         public HeldBlock(String dimensionId, int blockX, int blockY, int blockZ,
-                         S blockState, SectionKey sectionKey, long capturedRevision, long createdAtMillis) {
+                         S blockState, SectionKey sectionKey, long capturedRevision,
+                         long createdFenceSeq, long createdAtMillis) {
             this.dimensionId = dimensionId;
             this.blockX = blockX;
             this.blockY = blockY;
@@ -89,12 +92,15 @@ public final class FallingBlockHoldTracker<S> {
             this.blockState = blockState;
             this.sectionKey = sectionKey;
             this.capturedRevision = capturedRevision;
+            this.createdFenceSeq = createdFenceSeq;
             this.createdAtMillis = createdAtMillis;
         }
     }
 
-    /** 仅保存当前存在挂起方块的区块段上传版本号，随挂起方块清理同步回收以防止内存泄漏 */
-    private final Map<SectionKey, AtomicLong> sectionRevisions = new ConcurrentHashMap<>();
+    /** 单调递增两阶段栅栏时钟：每次下落方块落地递增，区块编译任务启动时读取以判定是否必然包含该新方块 */
+    private final AtomicLong fenceClock = new AtomicLong(0L);
+    /** 仅保存当前存在挂起方块的区块段最新已完成编译起始栅栏序号，随挂起方块清理同步回收以防止内存泄漏 */
+    private final Map<SectionKey, AtomicLong> sectionCompletedCompileSeq = new ConcurrentHashMap<>();
     private final Map<Long, HeldBlock<S>> heldByPos = new ConcurrentHashMap<>();
     private volatile String activeDimensionId = null;
 
@@ -103,8 +109,16 @@ public final class FallingBlockHoldTracker<S> {
      */
     public void clearAll() {
         heldByPos.clear();
-        sectionRevisions.clear();
+        sectionCompletedCompileSeq.clear();
         activeDimensionId = null;
+    }
+
+    /**
+     * 在区块编译任务快照世界数据（createCompileTask / makeCompileTaskChunk）起始时刻捕获单调栅栏序号。
+     * 零堆分配，仅单次 volatile 读；稍后该任务上传完成时携带此序号即可精准区分过期编译与新编译。
+     */
+    public long captureCompileStartSeq() {
+        return fenceClock.get();
     }
 
     /**
@@ -126,35 +140,75 @@ public final class FallingBlockHoldTracker<S> {
             }
         }
 
+        long holdSeq = fenceClock.incrementAndGet();
         SectionKey sectionKey = SectionKey.fromBlockPos(dimensionId, blockX, blockY, blockZ);
-        AtomicLong counter = sectionRevisions.computeIfAbsent(sectionKey, k -> new AtomicLong(0L));
-        long revision = counter.get();
+        AtomicLong completedSeq = sectionCompletedCompileSeq.computeIfAbsent(sectionKey, k -> new AtomicLong(0L));
+        long revision = completedSeq.get();
         long posKey = packBlockPos(blockX, blockY, blockZ);
-        heldByPos.put(posKey, new HeldBlock<>(dimensionId, blockX, blockY, blockZ, blockState, sectionKey, revision, nowMillis));
+        heldByPos.put(posKey, new HeldBlock<>(
+                dimensionId, blockX, blockY, blockZ, blockState, sectionKey, revision, holdSeq, nowMillis
+        ));
     }
 
     /**
-     * 当原版区块编译管线或 Sodium 完成某区块段的网格上传后调用。
-     * 仅对当前存在挂起方块的区块段递增版本号，避免长时间跑图造成映射表无界增长。
+     * 兼容无编译起始序号的调用入口：将本次上传视为覆盖当前所有已挂起方块。
      */
     public void markSectionUploaded(String dimensionId, int sectionX, int sectionY, int sectionZ) {
-        if (dimensionId == null || heldByPos.isEmpty()) {
+        markSectionUploaded(dimensionId, sectionX, sectionY, sectionZ, fenceClock.get());
+    }
+
+    /**
+     * 两阶段区块上传通知：仅当该上传所属编译任务在挂起方块着陆之后（{@code compileStartSeq >= createdFenceSeq}）
+     * 启动时才释放该方块，防止着陆前早已启动的旧编译任务结束上传时误释新方块造成单帧闪烁。
+     * 仅对当前存在挂起方块的区块段更新记录，避免长时间跑图造成映射表无界增长。
+     */
+    public void markSectionUploaded(String dimensionId, int sectionX, int sectionY, int sectionZ,
+                                    long compileStartSeq) {
+        if (dimensionId == null || heldByPos.isEmpty() || compileStartSeq <= 0L) {
             return;
         }
         SectionKey key = new SectionKey(dimensionId, sectionX, sectionY, sectionZ);
-        sectionRevisions.computeIfPresent(key, (k, rev) -> {
-            rev.incrementAndGet();
-            return rev;
+        sectionCompletedCompileSeq.computeIfPresent(key, (k, seq) -> {
+            seq.accumulateAndGet(compileStartSeq, Math::max);
+            return seq;
         });
+    }
+
+    /**
+     * 当客户端卸载整个水平区块列（ClientChunkCache.drop / WorldClient.doPreChunk）时，
+     * 立即释放该区块列内所有挂起补绘条目并回收对应区块段键，杜绝卸载后残影滞留。
+     */
+    public void releaseChunk(String dimensionId, int chunkX, int chunkZ) {
+        if (dimensionId == null || heldByPos.isEmpty()) {
+            return;
+        }
+        boolean removedAny = false;
+        Iterator<Map.Entry<Long, HeldBlock<S>>> it = heldByPos.entrySet().iterator();
+        while (it.hasNext()) {
+            HeldBlock<S> item = it.next().getValue();
+            if (dimensionId.equals(item.dimensionId)
+                    && item.sectionKey.sectionX == chunkX
+                    && item.sectionKey.sectionZ == chunkZ) {
+                it.remove();
+                removedAny = true;
+            }
+        }
+        if (heldByPos.isEmpty()) {
+            sectionCompletedCompileSeq.clear();
+        } else if (removedAny) {
+            pruneOrphanSections();
+        }
     }
 
     /**
      * 当某处方块被挖掉或替换为其他方块时，主动取消该坐标的挂起渲染。
      */
     public void releasePosition(int blockX, int blockY, int blockZ) {
-        heldByPos.remove(packBlockPos(blockX, blockY, blockZ));
+        HeldBlock<S> removed = heldByPos.remove(packBlockPos(blockX, blockY, blockZ));
         if (heldByPos.isEmpty()) {
-            sectionRevisions.clear();
+            sectionCompletedCompileSeq.clear();
+        } else if (removed != null) {
+            pruneOrphanSections();
         }
     }
 
@@ -170,11 +224,11 @@ public final class FallingBlockHoldTracker<S> {
     }
 
     /**
-     * 执行清理检查：对应区块段已上传新版网格或超过最大等待时间即移除，并回收不再活跃的区块段键。
+     * 执行清理检查：对应区块段已上传覆盖本方块着陆时刻的新版网格，或超过最大等待时间即移除，并回收不再活跃的区块段键。
      */
     public void prune(String currentDimensionId, long nowMillis, long maxHoldMs) {
         if (heldByPos.isEmpty()) {
-            sectionRevisions.clear();
+            sectionCompletedCompileSeq.clear();
             return;
         }
         long safeMaxHold = Math.max(50L, maxHoldMs);
@@ -183,7 +237,10 @@ public final class FallingBlockHoldTracker<S> {
         while (it.hasNext()) {
             HeldBlock<S> item = it.next().getValue();
             boolean wrongDimension = currentDimensionId != null && !currentDimensionId.equals(item.dimensionId);
-            boolean meshUploaded = getSectionRevision(item.sectionKey) > item.capturedRevision;
+            long completedSeq = getSectionRevision(item.sectionKey);
+            // 仅判定区块段已完成上传的最大编译起始序号是否覆盖本方块着陆时刻，不依赖旧版 capturedRevision，
+            // 避免多线程下“holdSeq 递增后立即被新编译完成推进 completedSeq”导致 capturedRevision == completedSeq 误判卡死
+            boolean meshUploaded = completedSeq >= item.createdFenceSeq;
             boolean timedOut = (nowMillis - item.createdAtMillis) >= safeMaxHold;
             if (wrongDimension || meshUploaded || timedOut) {
                 it.remove();
@@ -191,14 +248,18 @@ public final class FallingBlockHoldTracker<S> {
             }
         }
         if (heldByPos.isEmpty()) {
-            sectionRevisions.clear();
+            sectionCompletedCompileSeq.clear();
         } else if (removedAny) {
-            Set<SectionKey> activeSections = new HashSet<>();
-            for (HeldBlock<S> remaining : heldByPos.values()) {
-                activeSections.add(remaining.sectionKey);
-            }
-            sectionRevisions.keySet().retainAll(activeSections);
+            pruneOrphanSections();
         }
+    }
+
+    private void pruneOrphanSections() {
+        Set<SectionKey> activeSections = new HashSet<>();
+        for (HeldBlock<S> remaining : heldByPos.values()) {
+            activeSections.add(remaining.sectionKey);
+        }
+        sectionCompletedCompileSeq.keySet().retainAll(activeSections);
     }
 
     public int getHeldCount() {
@@ -207,11 +268,11 @@ public final class FallingBlockHoldTracker<S> {
 
     /** 获取当前正在追踪版本号的活跃区块段数量（用于测试验证内存回收） */
     public int getTrackedSectionCount() {
-        return sectionRevisions.size();
+        return sectionCompletedCompileSeq.size();
     }
 
     public long getSectionRevision(SectionKey key) {
-        AtomicLong rev = sectionRevisions.get(key);
+        AtomicLong rev = sectionCompletedCompileSeq.get(key);
         return rev == null ? 0L : rev.get();
     }
 

@@ -1,12 +1,13 @@
 package dev.solosync.mixin.client;
 
+import dev.solosync.access.HeadYawLerpAccessor;
 import dev.solosync.client.SoloSyncClientRuntime;
-import dev.solosync.core.MobAnimationMath;
 import dev.solosync.core.SoloSyncConfig;
 import net.minecraft.client.entity.EntityPlayerSP;
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.network.datasync.EntityDataManager;
 import net.minecraft.network.play.server.SPacketDestroyEntities;
 import net.minecraft.network.play.server.SPacketEntityMetadata;
@@ -54,6 +55,26 @@ public abstract class NetHandlerPlayClientMixin {
     private void solosync$applyZeroTickTeleport(Entity entity, double x, double y, double z,
                                                 float yaw, float pitch, int steps, boolean teleport) {
         this.solosync$dispatchEntityLerp(entity, x, y, z, yaw, pitch, steps, teleport);
+    }
+
+    @Redirect(
+            method = "handleEntityHeadLook",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/entity/Entity;setRotationYawHead(F)V"
+            )
+    )
+    private void solosync$lerpEntityHeadYaw(Entity entity, float yaw) {
+        if (SoloSyncConfig.get().fix112GuiEnchantmentAndHeadLerp
+                && entity instanceof EntityLivingBase
+                && entity instanceof HeadYawLerpAccessor
+                && !(entity instanceof EntityPlayerSP)) {
+            int resolvedSteps = SoloSyncClientRuntime.resolveClientHeadLerpSteps(entity, 3);
+            // 即使近处 LOD 解析为 1 步，也必须走延迟 1 刻步进路径，避免在 onEntityUpdate() 之前覆写 rotationYawHead 抹掉局部刻插值
+            ((HeadYawLerpAccessor) entity).solosync$lerpHeadTo(yaw, Math.max(1, resolvedSteps));
+            return;
+        }
+        entity.setRotationYawHead(yaw);
     }
 
     @Inject(
@@ -123,7 +144,7 @@ public abstract class NetHandlerPlayClientMixin {
             entity.setPositionAndRotationDirect(x, y, z, yaw, pitch, 1, teleport);
             return;
         }
-        int zeroTickSteps = MobAnimationMath.chooseZeroTickSteps(entity.rotationYaw, yaw);
-        entity.setPositionAndRotationDirect(x, y, z, yaw, pitch, zeroTickSteps, teleport);
+        int resolvedSteps = SoloSyncClientRuntime.resolveClientLerpSteps(entity, steps, yaw);
+        entity.setPositionAndRotationDirect(x, y, z, yaw, pitch, resolvedSteps, teleport);
     }
 }

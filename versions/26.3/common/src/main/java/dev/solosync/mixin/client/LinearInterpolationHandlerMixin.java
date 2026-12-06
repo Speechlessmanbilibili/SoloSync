@@ -1,7 +1,6 @@
 package dev.solosync.mixin.client;
 
 import dev.solosync.client.SoloSyncClientRuntime;
-import dev.solosync.core.MobAnimationMath;
 import dev.solosync.core.SoloSyncConfig;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.AbstractInterpolationHandler;
@@ -49,16 +48,16 @@ public abstract class LinearInterpolationHandlerMixin extends AbstractInterpolat
             return;
         }
         SoloSyncConfig cfg = SoloSyncConfig.get();
-        if (SoloSyncClientRuntime.isZeroTickSyncActive()) {
-            this.interpolationSteps = MobAnimationMath.chooseZeroTickSteps(this.entity.getYRot(), yRot);
-            return;
-        }
+        int baseSteps = this.solosync$originalSteps;
         if (cfg.vehicleZeroExtraLerp
                 && (this.entity instanceof AbstractMinecart || this.entity instanceof AbstractBoat)
-                && this.solosync$originalSteps > LinearInterpolationHandler.DEFAULT_INTERPOLATION_STEPS) {
-            this.interpolationSteps = LinearInterpolationHandler.DEFAULT_INTERPOLATION_STEPS;
+                && baseSteps > LinearInterpolationHandler.DEFAULT_INTERPOLATION_STEPS) {
+            baseSteps = LinearInterpolationHandler.DEFAULT_INTERPOLATION_STEPS;
+        }
+        if (SoloSyncClientRuntime.isZeroTickSyncActive()) {
+            this.interpolationSteps = SoloSyncClientRuntime.resolveClientLerpSteps(this.entity, baseSteps, yRot);
             return;
         }
-        this.interpolationSteps = this.solosync$originalSteps;
+        this.interpolationSteps = baseSteps;
     }
 }

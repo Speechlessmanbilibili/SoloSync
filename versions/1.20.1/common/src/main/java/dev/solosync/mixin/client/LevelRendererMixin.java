@@ -1,6 +1,7 @@
 package dev.solosync.mixin.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import dev.solosync.access.CompileStartSeqAccessor;
 import dev.solosync.client.SoloSyncClientRuntime;
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -35,8 +36,15 @@ public abstract class LevelRendererMixin {
 
     @Inject(method = "addRecentlyCompiledChunk", at = @At("TAIL"))
     private void solosync$onChunkMeshUploaded(ChunkRenderDispatcher.RenderChunk renderChunk, CallbackInfo ci) {
-        if (renderChunk != null) {
-            SoloSyncClientRuntime.notifySectionUploaded(renderChunk.getOrigin());
+        if (renderChunk == null) {
+            return;
+        }
+        ChunkRenderDispatcher.CompiledChunk compiled = renderChunk.getCompiledChunk();
+        if (compiled instanceof CompileStartSeqAccessor accessor) {
+            long compileStartSeq = accessor.solosync$getCompileStartSeq();
+            if (compileStartSeq > 0L) {
+                SoloSyncClientRuntime.notifySectionUploaded(renderChunk.getOrigin(), compileStartSeq);
+            }
         }
     }
 

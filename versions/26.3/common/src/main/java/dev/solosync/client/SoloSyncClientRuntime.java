@@ -3,8 +3,10 @@ package dev.solosync.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.solosync.SoloSyncCommon;
 import dev.solosync.access.ConnectionChannelAccessor;
+import dev.solosync.core.EntitySyncLodPolicy;
 import dev.solosync.core.FallingBlockHoldTracker;
 import dev.solosync.core.LocalInputGuard;
+import dev.solosync.core.MobAnimationMath;
 import dev.solosync.core.SoloSyncConfig;
 import dev.solosync.core.TickLockstepController;
 import io.netty.channel.Channel;
@@ -75,6 +77,86 @@ public final class SoloSyncClientRuntime {
         return SoloSyncConfig.get().zeroTickEntitySync
                 && isLocalSingleplayer()
                 && TickLockstepController.getInstance().isSingleplayerSessionActive();
+    }
+
+    /**
+     * 判断指定实体当前是否落入单人实体同步 LOD 的近处 1 刻全频档位。
+     */
+    public static boolean isEntityInNearSyncLod(Entity entity) {
+        if (!isZeroTickSyncActive() || entity == null || entity instanceof LocalPlayer) {
+            return false;
+        }
+        SoloSyncConfig cfg = SoloSyncConfig.get();
+        if (!cfg.syncEntityPositionsEveryTick) {
+            return false;
+        }
+        if (!cfg.entitySyncLod) {
+            return true;
+        }
+        int vanillaInterval = entity.getType().updateInterval();
+        if (vanillaInterval <= 0) {
+            vanillaInterval = 3;
+        }
+        double distSq = distanceToLocalPlayerSqr(entity);
+        boolean backpressure = TickLockstepController.getInstance().isBackpressureActive();
+        return EntitySyncLodPolicy.resolveServerInterval(
+                vanillaInterval, true, distSq, cfg.entitySyncLodNearBlocks, cfg.entitySyncLodMidBlocks, backpressure
+        ) <= 1;
+    }
+
+    /**
+     * 根据当前单人零刻同步与实体距离分级 LOD 策略，计算客户端实体位姿插值步数。
+     * 近处 1 刻全频走 1～2 步，中处 2 刻匹配 2 步，远处保持原版步数，避免中远距实体抽搐。
+     */
+    public static int resolveClientLerpSteps(Entity entity, int vanillaSteps, float targetYaw) {
+        int safeVanilla = Math.max(1, vanillaSteps);
+        if (!isZeroTickSyncActive() || entity == null || entity instanceof LocalPlayer) {
+            return safeVanilla;
+        }
+        SoloSyncConfig cfg = SoloSyncConfig.get();
+        if (!cfg.syncEntityPositionsEveryTick) {
+            return safeVanilla;
+        }
+        if (!cfg.entitySyncLod) {
+            return MobAnimationMath.chooseZeroTickSteps(entity.getYRot(), targetYaw);
+        }
+        double distSq = distanceToLocalPlayerSqr(entity);
+        boolean backpressure = TickLockstepController.getInstance().isBackpressureActive();
+        return EntitySyncLodPolicy.resolveClientLerpSteps(
+                safeVanilla, true, distSq, cfg.entitySyncLodNearBlocks, cfg.entitySyncLodMidBlocks,
+                backpressure, entity.getYRot(), targetYaw
+        );
+    }
+
+    /**
+     * 根据实体距离分级 LOD 策略，计算客户端头部偏航插值步数。
+     */
+    public static int resolveClientHeadLerpSteps(Entity entity, int vanillaSteps) {
+        int safeVanilla = Math.max(1, vanillaSteps);
+        if (!isZeroTickSyncActive() || entity == null || entity instanceof LocalPlayer) {
+            return safeVanilla;
+        }
+        SoloSyncConfig cfg = SoloSyncConfig.get();
+        if (!cfg.syncEntityPositionsEveryTick) {
+            return safeVanilla;
+        }
+        if (!cfg.entitySyncLod) {
+            return 1;
+        }
+        double distSq = distanceToLocalPlayerSqr(entity);
+        boolean backpressure = TickLockstepController.getInstance().isBackpressureActive();
+        return EntitySyncLodPolicy.resolveClientHeadLerpSteps(
+                safeVanilla, true, distSq, cfg.entitySyncLodNearBlocks, cfg.entitySyncLodMidBlocks, backpressure
+        );
+    }
+
+    private static double distanceToLocalPlayerSqr(Entity entity) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null) {
+            return Double.NaN;
+        }
+        return entity.distanceToSqr(player);
     }
 
     /**
@@ -252,9 +334,23 @@ public final class SoloSyncClientRuntime {
     }
 
     /**
-     * 当原版区块编译管线完成指定区块段网格上传后调用。
+     * 捕获区块编译任务快照起点时的两阶段单调栅栏序号（零堆分配）。
+     */
+    public static long captureSectionCompileStartSeq() {
+        return FALLING_BLOCK_TRACKER.captureCompileStartSeq();
+    }
+
+    /**
+     * 当原版区块编译管线完成指定区块段网格上传后调用（兼容无起始序号调用方）。
      */
     public static void notifySectionUploaded(BlockPos sectionOrigin) {
+        notifySectionUploaded(sectionOrigin, FALLING_BLOCK_TRACKER.captureCompileStartSeq());
+    }
+
+    /**
+     * 两阶段区块段网格上传完成通知：仅释放着陆序号不晚于编译起始序号的挂起方块。
+     */
+    public static void notifySectionUploaded(BlockPos sectionOrigin, long compileStartSeq) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || sectionOrigin == null) {
             return;
@@ -264,8 +360,27 @@ public final class SoloSyncClientRuntime {
                 dimId,
                 sectionOrigin.getX() >> 4,
                 sectionOrigin.getY() >> 4,
-                sectionOrigin.getZ() >> 4
+                sectionOrigin.getZ() >> 4,
+                compileStartSeq
         );
+    }
+
+    /**
+     * 客户端卸载整个区块列时立即清理该区块内残留的挂起下落方块补绘条目。
+     */
+    public static void onClientChunkUnloaded(ClientLevel level, int chunkX, int chunkZ) {
+        if (level == null || FALLING_BLOCK_TRACKER.getHeldCount() == 0) {
+            return;
+        }
+        String dimId = level.dimension().identifier().toString();
+        FALLING_BLOCK_TRACKER.releaseChunk(dimId, chunkX, chunkZ);
+    }
+
+    /**
+     * 获取当前挂起等待区块上传的下落方块数量（供 F3 遥测行读取）。
+     */
+    public static int getHeldFallingBlockCount() {
+        return FALLING_BLOCK_TRACKER.getHeldCount();
     }
 
     /**

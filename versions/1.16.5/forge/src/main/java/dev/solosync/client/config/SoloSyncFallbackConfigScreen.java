@@ -79,6 +79,8 @@ public final class SoloSyncFallbackConfigScreen extends Screen {
                 return new StringTextComponent(value + "s");
             case MILLIS:
                 return new StringTextComponent(value + "ms");
+            case BLOCKS:
+                return new TranslationTextComponent("solosync.configuration.unit.blocks", value);
             case DECIMAL_2:
                 return new StringTextComponent(String.format(Locale.ROOT, "%.2f", value.doubleValue()));
             case DEGREES:

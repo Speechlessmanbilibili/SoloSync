@@ -1,5 +1,6 @@
 package dev.solosync.mixin.client;
 
+import dev.solosync.client.SoloSyncClientRuntime;
 import dev.solosync.core.SoloSyncConfig;
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.entity.Entity;
@@ -10,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * 1.12.2 客户端实体生成首刻历史坐标与朝向对齐 Mixin，消除弹射物与掉落物出生瞬间拉影。
+ * 1.12.2 客户端实体生成首刻历史坐标对齐与区块卸载清理 Mixin。
  */
 @Mixin(WorldClient.class)
 public abstract class WorldClientSpawnMixin {
@@ -32,6 +33,13 @@ public abstract class WorldClientSpawnMixin {
             EntityLivingBase living = (EntityLivingBase) entityToSpawn;
             living.prevRenderYawOffset = living.renderYawOffset;
             living.prevRotationYawHead = living.rotationYawHead;
+        }
+    }
+
+    @Inject(method = "doPreChunk", at = @At("TAIL"))
+    private void solosync$onChunkUnloaded(int chunkX, int chunkZ, boolean loadChunk, CallbackInfo ci) {
+        if (!loadChunk) {
+            SoloSyncClientRuntime.onClientChunkUnloaded((WorldClient) (Object) this, chunkX, chunkZ);
         }
     }
 }

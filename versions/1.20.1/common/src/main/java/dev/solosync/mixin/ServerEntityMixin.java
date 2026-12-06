@@ -1,10 +1,13 @@
 package dev.solosync.mixin;
 
+import dev.solosync.core.EntitySyncLodPolicy;
 import dev.solosync.core.SoloSyncConfig;
+import dev.solosync.core.TickLockstepController;
 import net.minecraft.network.protocol.game.VecDeltaCodec;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerEntity;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.animal.Squid;
 import net.minecraft.world.entity.projectile.Projectile;
@@ -18,10 +21,12 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.List;
+
 /**
  * 1.20.1 服务端实体同步节流优化 Mixin。
- * 涵盖纯本地单人每刻同步（自动避开局域网联机与画、物品展示框等静止实体）、
- * 近战击退跨刻跟进（MC-297196）、弹射物首刻同步与鱿鱼游动同步（MC-225422）。
+ * 涵盖纯本地单人距离分级 LOD 与背压同步（自动避开局域网联机与画、物品展示框等静止实体）、
+ * teleportDelay 原版速率保护、近战击退跨刻跟进（MC-297196）、弹射物首刻同步与鱿鱼游动同步（MC-225422）。
  */
 @Mixin(ServerEntity.class)
 public abstract class ServerEntityMixin {
@@ -51,11 +56,23 @@ public abstract class ServerEntityMixin {
     @Shadow
     private int tickCount;
 
+    @Shadow
+    private int teleportDelay;
+
     @Unique
     private int solosync$impulseFollowUpTicks = 0;
 
+    /** 标记本刻是否由 SoloSync 缩短了同步周期 */
+    @Unique
+    private boolean solosync$boostedThisTick = false;
+
+    /** 上一次允许推进 teleportDelay 时的原版周期桶编号（tickCount / updateInterval） */
+    @Unique
+    private int solosync$lastTeleportBucket = -1;
+
     @Inject(method = "sendChanges", at = @At("HEAD"))
     private void solosync$trackKnockbackImpulse(CallbackInfo ci) {
+        this.solosync$boostedThisTick = false;
         if (SoloSyncConfig.get().fixKnockbackSyncDelay && this.entity.hasImpulse) {
             this.solosync$impulseFollowUpTicks = 2;
         }
@@ -74,34 +91,84 @@ public abstract class ServerEntityMixin {
         if (this.updateInterval <= 0) {
             return this.updateInterval;
         }
+        int effectiveInterval = this.updateInterval;
         if (this.updateInterval >= STATIC_ENTITY_INTERVAL_THRESHOLD) {
             // 修复 MC-44654：末地水晶、药水云等超长周期实体被传送或活塞推动时，仅在位置实际变化时放行同步 1 次
             if (cfg.fixStaticEntityTeleportSync && this.tickCount > 0
                     && this.positionCodec.delta(this.entity.trackingPosition()).lengthSqr() >= STATIC_MOVE_EPSILON_SQ) {
-                return 1;
+                effectiveInterval = 1;
             }
-            return this.updateInterval;
+        } else {
+            MinecraftServer server = this.level.getServer();
+            if (cfg.syncEntityPositionsEveryTick && server.isSingleplayer() && !server.isPublished()) {
+                double nearestDistSq = cfg.entitySyncLod ? this.solosync$nearestPlayerDistanceSqr() : 0.0;
+                boolean backpressure = cfg.entitySyncLod && TickLockstepController.getInstance().isBackpressureActive();
+                effectiveInterval = EntitySyncLodPolicy.resolveServerInterval(
+                        this.updateInterval, cfg.entitySyncLod, nearestDistSq,
+                        cfg.entitySyncLodNearBlocks, cfg.entitySyncLodMidBlocks, backpressure
+                );
+            }
+            if (cfg.fixKnockbackSyncDelay && this.solosync$impulseFollowUpTicks > 0) {
+                effectiveInterval = 1;
+            } else if (cfg.fixEntitySpawnPhase && this.entity instanceof Projectile && this.tickCount <= 2) {
+                effectiveInterval = 1;
+            } else if (cfg.smoothSquidMovement && this.entity instanceof Squid) {
+                effectiveInterval = Math.min(effectiveInterval, 2);
+            }
         }
-        MinecraftServer server = this.level.getServer();
-        if (cfg.syncEntityPositionsEveryTick && server.isSingleplayer() && !server.isPublished()) {
-            return 1;
+        if (effectiveInterval < this.updateInterval
+                && this.updateInterval < STATIC_ENTITY_INTERVAL_THRESHOLD
+                && !this.entity.hasImpulse
+                && !this.entity.getEntityData().isDirty()) {
+            this.solosync$boostedThisTick = true;
         }
-        if (cfg.fixKnockbackSyncDelay && this.solosync$impulseFollowUpTicks > 0) {
-            return 1;
+        return effectiveInterval;
+    }
+
+    @Redirect(
+            method = "sendChanges",
+            at = @At(
+                    value = "FIELD",
+                    target = "Lnet/minecraft/server/level/ServerEntity;teleportDelay:I",
+                    opcode = Opcodes.PUTFIELD,
+                    ordinal = 0
+            )
+    )
+    private void solosync$preserveTeleportDelayCadence(ServerEntity instance, int newValue) {
+        if (newValue <= this.teleportDelay || this.updateInterval <= 1) {
+            this.teleportDelay = newValue;
+            return;
         }
-        if (cfg.fixEntitySpawnPhase && this.entity instanceof Projectile && this.tickCount <= 2) {
-            return 1;
+        int bucket = this.tickCount / this.updateInterval;
+        if (this.solosync$boostedThisTick && bucket == this.solosync$lastTeleportBucket) {
+            return;
         }
-        if (cfg.smoothSquidMovement && this.entity instanceof Squid) {
-            return Math.min(this.updateInterval, 2);
-        }
-        return this.updateInterval;
+        this.solosync$lastTeleportBucket = bucket;
+        this.teleportDelay = newValue;
     }
 
     @Inject(method = "sendChanges", at = @At("TAIL"))
     private void solosync$decayImpulseFollowUp(CallbackInfo ci) {
+        this.solosync$boostedThisTick = false;
         if (this.solosync$impulseFollowUpTicks > 0) {
             this.solosync$impulseFollowUpTicks--;
         }
+    }
+
+    @Unique
+    private double solosync$nearestPlayerDistanceSqr() {
+        List<ServerPlayer> players = this.level.players();
+        int count = players.size();
+        if (count == 0) {
+            return Double.NaN;
+        }
+        double best = Double.POSITIVE_INFINITY;
+        for (int i = 0; i < count; i++) {
+            double d = this.entity.distanceToSqr(players.get(i));
+            if (d < best) {
+                best = d;
+            }
+        }
+        return best;
     }
 }

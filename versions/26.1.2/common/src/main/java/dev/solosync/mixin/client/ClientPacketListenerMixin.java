@@ -36,7 +36,8 @@ public abstract class ClientPacketListenerMixin {
     )
     private void solosync$applyZeroTickHeadRotate(Entity entity, float yHeadRot, int steps) {
         if (SoloSyncClientRuntime.isZeroTickSyncActive() && !(entity instanceof LocalPlayer)) {
-            entity.lerpHeadTo(yHeadRot, 1);
+            int resolved = SoloSyncClientRuntime.resolveClientHeadLerpSteps(entity, steps);
+            entity.lerpHeadTo(yHeadRot, resolved);
             return;
         }
         entity.lerpHeadTo(yHeadRot, steps);
