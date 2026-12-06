@@ -22,7 +22,7 @@ jobs:
       release_tag: ${{ steps.resolve.outputs.tag }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Resolve release tag and verify version consistency
         id: resolve
@@ -49,13 +49,13 @@ jobs:
           echo "All version modules match release tag ${TAG} (${EXPECTED_VER})."
 
       - name: Set up Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: 'zulu'
           java-version: '21'
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Run core unit tests and i18n drift check
         working-directory: core
@@ -102,24 +102,24 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Java 8 toolchain
         if: ${{ matrix.needs_java8 }}
         id: java8
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: 'zulu'
           java-version: '8'
 
       - name: Set up Java ${{ matrix.java }}
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: 'zulu'
           java-version: ${{ matrix.java }}
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Build Minecraft ${{ matrix.mc }} release JARs
         working-directory: versions/${{ matrix.mc }}
@@ -148,7 +148,7 @@ jobs:
           fi
 
       - name: Upload release JARs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.mc }}
           path: dist-release/*.jar
@@ -167,14 +167,14 @@ jobs:
       attestations: write
     steps:
       - name: Download all release JARs
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: release-assets
           pattern: release-*
           merge-multiple: true
 
       - name: Attest build provenance for release JARs
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: 'release-assets/*.jar'
 
