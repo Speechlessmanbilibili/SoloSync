@@ -85,6 +85,9 @@ class SoloSyncCoreTest {
 
     @Test
     void lockstepRequiresFullThreeSecondsStableAndUnlocksOnLag() {
+        SoloSyncConfig cfg = new SoloSyncConfig();
+        cfg.lowLatencyLeadInput = false;
+        SoloSyncConfig.setForTesting(cfg);
         TickLockstepController controller = TickLockstepController.getInstance();
         long tickNanos = SoloSyncConstants.DEFAULT_NANOS_PER_TICK;
         long now = 1_000_000_000L;
@@ -168,6 +171,7 @@ class SoloSyncCoreTest {
     void lockstepMultithreadedAlternationNeverDeadlocksAndExcludesWaitFromLag() throws Exception {
         SoloSyncConfig cfg = new SoloSyncConfig();
         cfg.lockstepRecoverySeconds = 0.5;
+        cfg.lowLatencyLeadInput = false;
         SoloSyncConfig.setForTesting(cfg);
 
         TickLockstepController controller = TickLockstepController.getInstance();
@@ -401,6 +405,7 @@ class SoloSyncCoreTest {
     void lockstepPhaseAlignmentPreventsFalseUnlockAndHandlesLanAndBacklog() {
         SoloSyncConfig cfg = new SoloSyncConfig();
         cfg.lockstepRecoverySeconds = 0.5;
+        cfg.lowLatencyLeadInput = false;
         SoloSyncConfig.setForTesting(cfg);
 
         TickLockstepController controller = TickLockstepController.getInstance();
@@ -544,6 +549,7 @@ class SoloSyncCoreTest {
         SoloSyncConfig cfg = new SoloSyncConfig();
         cfg.lockstepRecoverySeconds = 0.5;
         cfg.nanosecondPhaseLockedTimer = true;
+        cfg.lowLatencyLeadInput = false;
         SoloSyncConfig.setForTesting(cfg);
 
         TickLockstepController controller = TickLockstepController.getInstance();
@@ -622,50 +628,73 @@ class SoloSyncCoreTest {
     }
 
     @Test
-    void entitySyncLodPolicyCustomRangesBackpressureAndSanitizeWorkCorrectly() {
-        // 默认配置应开启 LOD，默认近处 48 格、中处 80 格，且恶魂飞行平滑默认开启
+    void entitySyncLodPolicyTypeRoutingDensityBudgetAndBackpressureWorkCorrectly() {
+        // 默认配置应开启智能 LOD 与全零阻塞动态前导输入，默认密度预算 100 个，恶魂飞行平滑默认开启
         SoloSyncConfig defaults = new SoloSyncConfig();
+        assertTrue(defaults.lowLatencyLeadInput);
         assertTrue(defaults.entitySyncLod);
-        assertEquals(48L, defaults.entitySyncLodNearBlocks);
-        assertEquals(80L, defaults.entitySyncLodMidBlocks);
+        assertEquals(100L, defaults.entitySyncLodDensityBudget);
         assertTrue(defaults.smoothGhastFlightAcceleration);
         assertFalse(defaults.showDebugSyncHud);
 
-        // 跨字段不变量：中处距离小于近处距离时自动钳制为不小于近处距离
-        SoloSyncConfig cross = new SoloSyncConfig();
-        cross.entitySyncLodNearBlocks = 96L;
-        cross.entitySyncLodMidBlocks = 48L;
-        cross.sanitize();
-        assertEquals(96L, cross.entitySyncLodNearBlocks);
-        assertEquals(96L, cross.entitySyncLodMidBlocks);
+        // 平时未超预算（活跃生物 60 <= 100 且无 MSPT 背压）：常规生物全视距（含 120 格外恶魂）均为 1 刻满频
+        assertFalse(EntitySyncLodPolicy.isDynamicDistanceActive(false, 60, 100L));
+        assertEquals(-1L, EntitySyncLodPolicy.effectiveOverloadNearBlocks(false, 60, 100L));
+        assertEquals(-1L, EntitySyncLodPolicy.effectiveOverloadMidBlocks(false, 60, 100L));
+        assertEquals(1, EntitySyncLodPolicy.resolveServerInterval(
+                3, true, EntitySyncLodPolicy.EntitySyncCategory.NORMAL, 120.0 * 120.0, false, 60, 100L));
 
-        // 正常负载下默认档位：<=48 格 1 刻、48～80 格 2 刻、>80 格回落原版 3 刻
-        assertEquals(1, EntitySyncLodPolicy.resolveServerInterval(3, true, 48.0 * 48.0, 48L, 80L, false));
-        assertEquals(2, EntitySyncLodPolicy.resolveServerInterval(3, true, 49.0 * 49.0, 48L, 80L, false));
-        assertEquals(2, EntitySyncLodPolicy.resolveServerInterval(3, true, 80.0 * 80.0, 48L, 80L, false));
-        assertEquals(3, EntitySyncLodPolicy.resolveServerInterval(3, true, 81.0 * 81.0, 48L, 80L, false));
+        // 类型分流始终生效：掉落物与经验球 16 格内 2 刻、16～32 格 4 刻、超出回落原版 20 刻；插地箭矢始终保持原版 20 刻
+        assertEquals(2, EntitySyncLodPolicy.resolveServerInterval(
+                20, true, EntitySyncLodPolicy.EntitySyncCategory.PASSIVE_DEBRIS, 16.0 * 16.0, false, 60, 100L));
+        assertEquals(4, EntitySyncLodPolicy.resolveServerInterval(
+                20, true, EntitySyncLodPolicy.EntitySyncCategory.PASSIVE_DEBRIS, 32.0 * 32.0, false, 60, 100L));
+        assertEquals(20, EntitySyncLodPolicy.resolveServerInterval(
+                20, true, EntitySyncLodPolicy.EntitySyncCategory.PASSIVE_DEBRIS, 33.0 * 33.0, false, 60, 100L));
+        assertEquals(20, EntitySyncLodPolicy.resolveServerInterval(
+                20, true, EntitySyncLodPolicy.EntitySyncCategory.STATIC_PROJECTILE, 1.0, false, 10, 100L));
 
-        // 1 刻实体绝不被降频；关闭 LOD 时全距离均为 1 刻
-        assertEquals(1, EntitySyncLodPolicy.resolveServerInterval(1, true, 200.0 * 200.0, 48L, 80L, true));
-        assertEquals(1, EntitySyncLodPolicy.resolveServerInterval(3, false, 200.0 * 200.0, 48L, 80L, true));
+        // 1 刻实体绝不被降频；关闭 LOD 时全类别全距离均为 1 刻
+        assertEquals(1, EntitySyncLodPolicy.resolveServerInterval(
+                1, true, EntitySyncLodPolicy.EntitySyncCategory.NORMAL, 200.0 * 200.0, true, 500, 100L));
+        assertEquals(1, EntitySyncLodPolicy.resolveServerInterval(
+                20, false, EntitySyncLodPolicy.EntitySyncCategory.PASSIVE_DEBRIS, 200.0 * 200.0, true, 500, 100L));
 
-        // 服务端 MSPT 背压（>60%）：默认 48/80 收缩为 24/48；极小近处值保底 16 格
+        // 超出活跃实体密度预算（400 只 > 100 预算 -> sqrt(100/400) = 0.5）：近中距平滑收拢为 24/40 格
+        assertTrue(EntitySyncLodPolicy.isDensityOverloaded(400, 100L));
+        assertEquals(24L, EntitySyncLodPolicy.effectiveOverloadNearBlocks(false, 400, 100L));
+        assertEquals(40L, EntitySyncLodPolicy.effectiveOverloadMidBlocks(false, 400, 100L));
+        assertEquals(1, EntitySyncLodPolicy.resolveServerInterval(
+                3, true, EntitySyncLodPolicy.EntitySyncCategory.NORMAL, 24.0 * 24.0, false, 400, 100L));
+        assertEquals(2, EntitySyncLodPolicy.resolveServerInterval(
+                3, true, EntitySyncLodPolicy.EntitySyncCategory.NORMAL, 35.0 * 35.0, false, 400, 100L));
+        assertEquals(3, EntitySyncLodPolicy.resolveServerInterval(
+                3, true, EntitySyncLodPolicy.EntitySyncCategory.NORMAL, 45.0 * 45.0, false, 400, 100L));
+        // 极端密度（3000 只）：近处保底 12 格、中处保底 24 格
+        assertEquals(12L, EntitySyncLodPolicy.effectiveOverloadNearBlocks(false, 3000, 100L));
+        assertEquals(24L, EntitySyncLodPolicy.effectiveOverloadMidBlocks(false, 3000, 100L));
+
+        // 服务端 MSPT 背压（>60%）：自动启用 24/48 格保护半径；与超密度叠加时取更保守值
         assertFalse(EntitySyncLodPolicy.isBackpressureActive(29_000_000L, 50_000_000L));
         assertTrue(EntitySyncLodPolicy.isBackpressureActive(31_000_000L, 50_000_000L));
-        assertEquals(24L, EntitySyncLodPolicy.effectiveNearBlocks(48L, true));
-        assertEquals(48L, EntitySyncLodPolicy.effectiveMidBlocks(48L, 80L, true));
-        assertEquals(16L, EntitySyncLodPolicy.effectiveNearBlocks(20L, true));
-        assertEquals(1, EntitySyncLodPolicy.resolveServerInterval(3, true, 24.0 * 24.0, 48L, 80L, true));
-        assertEquals(2, EntitySyncLodPolicy.resolveServerInterval(3, true, 40.0 * 40.0, 48L, 80L, true));
-        assertEquals(3, EntitySyncLodPolicy.resolveServerInterval(3, true, 60.0 * 60.0, 48L, 80L, true));
+        assertEquals(24L, EntitySyncLodPolicy.effectiveOverloadNearBlocks(true, 40, 100L));
+        assertEquals(48L, EntitySyncLodPolicy.effectiveOverloadMidBlocks(true, 40, 100L));
+        assertEquals(24L, EntitySyncLodPolicy.effectiveOverloadNearBlocks(true, 400, 100L));
+        assertEquals(40L, EntitySyncLodPolicy.effectiveOverloadMidBlocks(true, 400, 100L));
 
-        // 自定义大范围（64/128 格）与客户端插值步数精确匹配
-        assertEquals(1, EntitySyncLodPolicy.resolveClientLerpSteps(3, true, 60.0 * 60.0, 64L, 128L, false, 0.0f, 5.0f));
-        assertEquals(2, EntitySyncLodPolicy.resolveClientLerpSteps(3, true, 60.0 * 60.0, 64L, 128L, false, 0.0f, 60.0f));
-        assertEquals(2, EntitySyncLodPolicy.resolveClientLerpSteps(3, true, 100.0 * 100.0, 64L, 128L, false, 0.0f, 5.0f));
-        assertEquals(3, EntitySyncLodPolicy.resolveClientLerpSteps(3, true, 140.0 * 140.0, 64L, 128L, false, 0.0f, 5.0f));
-        assertEquals(2, EntitySyncLodPolicy.resolveClientHeadLerpSteps(3, true, 100.0 * 100.0, 64L, 128L, false));
-        assertEquals(3, EntitySyncLodPolicy.resolveClientHeadLerpSteps(3, true, 140.0 * 140.0, 64L, 128L, false));
+        // 客户端插值步数与服务端有效周期精确匹配
+        assertEquals(1, EntitySyncLodPolicy.resolveClientLerpSteps(
+                3, true, EntitySyncLodPolicy.EntitySyncCategory.NORMAL, 100.0 * 100.0, false, 60, 100L, 0.0f, 5.0f));
+        assertEquals(2, EntitySyncLodPolicy.resolveClientLerpSteps(
+                3, true, EntitySyncLodPolicy.EntitySyncCategory.NORMAL, 100.0 * 100.0, false, 60, 100L, 0.0f, 60.0f));
+        assertEquals(2, EntitySyncLodPolicy.resolveClientLerpSteps(
+                3, true, EntitySyncLodPolicy.EntitySyncCategory.NORMAL, 35.0 * 35.0, false, 400, 100L, 0.0f, 5.0f));
+        assertEquals(3, EntitySyncLodPolicy.resolveClientLerpSteps(
+                3, true, EntitySyncLodPolicy.EntitySyncCategory.NORMAL, 45.0 * 45.0, false, 400, 100L, 0.0f, 5.0f));
+        assertEquals(2, EntitySyncLodPolicy.resolveClientHeadLerpSteps(
+                3, true, EntitySyncLodPolicy.EntitySyncCategory.NORMAL, 35.0 * 35.0, false, 400, 100L));
+        assertEquals(3, EntitySyncLodPolicy.resolveClientHeadLerpSteps(
+                3, true, EntitySyncLodPolicy.EntitySyncCategory.NORMAL, 45.0 * 45.0, false, 400, 100L));
     }
 
     @Test
@@ -732,11 +761,15 @@ class SoloSyncCoreTest {
 
         // 模拟单刻 35ms（>60% 目标刻长，尚未触发 1.15x 脱锁）：应激活背压但保持锁步
         controller.beforeServerTick(now, tickNanos, false, false);
+        for (int i = 0; i < 32; i++) {
+            controller.recordTrackedNormalEntity();
+        }
         controller.afterServerTick(now + 35_000_000L, tickNanos, false);
         assertTrue(controller.isLocked());
         assertTrue(controller.isBackpressureActive());
+        assertEquals(32, controller.getLastTrackedNormalEntityCount());
         String bpHud = controller.formatDebugHudLine(3);
-        assertTrue(bpHud.contains("LOCKED") && bpHud.contains("(BP)") && bpHud.contains("Hold 3"), bpHud);
+        assertTrue(bpHud.contains("LOCKED") && bpHud.contains("(BP") && bpHud.contains("Hold 3"), bpHud);
         controller.afterClientTick();
         now += tickNanos;
 
@@ -779,10 +812,10 @@ class SoloSyncCoreTest {
     }
 
     @Test
-    void ultraLowLatencyModeActivatesHandshakesAndFallsBackSmoothlyAbove8Ms() throws Exception {
+    void zeroWaitDynamicLeadInputEngineAdaptsAndNeverBlocksClient() throws Exception {
         SoloSyncConfig cfg = new SoloSyncConfig();
         cfg.lockstepRecoverySeconds = 0.5;
-        cfg.ultraLowLatencyLockstep = true;
+        assertTrue(cfg.lowLatencyLeadInput, "全零阻塞动态前导离散输入应默认开启");
         SoloSyncConfig.setForTesting(cfg);
 
         TickLockstepController controller = TickLockstepController.getInstance();
@@ -790,61 +823,102 @@ class SoloSyncCoreTest {
         long now = 80_000_000_000L;
         controller.beginSingleplayerSession(now);
 
-        // 先通过 12 刻进入标准锁步，再连续 20 刻 < 8ms（每次 2ms）后自动激活超低延迟模式
-        for (int i = 0; i < 35; i++) {
+        // 模拟稳定热身 12 刻（每刻 3 ms）：按真实客户端主循环依次执行服务端刻、客户端调度与刻后提交，第 11 刻解锁锁步并在周期边界激活前导模式
+        for (int i = 0; i < 12; i++) {
             controller.beforeServerTick(now, tickNanos, false, false);
-            controller.afterServerTick(now + 2_000_000L, tickNanos, false);
-            controller.afterClientTick();
+            controller.afterServerTick(now + 3_000_000L, tickNanos, false);
+            controller.coordinateClientTick(1, false, false, now + 3_100_000L, false);
+            controller.afterClientTick(now + 3_200_000L);
             now += tickNanos;
         }
         assertTrue(controller.isLocked());
-        assertTrue(controller.isUltraLowLatencyActive(), "连续稳定低于 8ms 应自动激活超低延迟模式");
-        assertTrue(controller.formatDebugHudLine(0).contains("LOCKED(ULL)"));
+        assertTrue(controller.isLeadInputActive(), "锁步稳定后应在周期边界自动激活全零阻塞动态前导引擎");
+        assertTrue(controller.formatDebugHudLine(0).contains("LOCKED(LEAD "));
 
-        // 超低延迟下客户端按自身 20 TPS 节拍先行放行 1 刻
-        TickLockstepController.ClientTickSchedule ullSched =
-                controller.coordinateClientTick(1, false, false, now, false);
-        assertEquals(1, ullSched.tickCount);
-        assertEquals(TickLockstepController.TimerPhaseAction.KEEP, ullSched.phaseAction);
+        // 模拟 240 Hz 满帧渲染（1.5 ms 渲染耗时、4.17 ms 帧周期）
+        controller.recordClientFrameTiming(1_500_000L, 4_166_667L);
+        long anchor = controller.getServerPhaseAnchorNanos();
+        long nextTickTarget = anchor + tickNanos;
 
-        // 模拟真实双线程同刻往返：客户端先发输入唤醒服务端，服务端 1ms 内完成并回传
-        final long serverNow = now + 1_000_000L;
-        Thread serverWorker = new Thread(() -> {
-            controller.beforeServerTick(serverNow, tickNanos, false, true);
-            controller.afterServerTick(serverNow + 1_500_000L, tickNanos, false);
-        }, "solosync-test-ull-server");
-        serverWorker.start();
-        boolean responded = controller.signalClientInputAndAwaitServer(now, true);
-        serverWorker.join(1000L);
-        assertTrue(responded, "客户端输入应在同一刻安全预算内收到服务端回传");
-        assertTrue(controller.isUltraLowLatencyActive());
+        // 距下一刻尚远（+20 ms）时不应过早派发前导输入，且帧首返回 keep(0) 绝不提前加速
+        assertFalse(controller.shouldDispatchEarlyInput(anchor + 20_000_000L, anchor + 24_166_667L, false, false));
+        TickLockstepController.ClientTickSchedule midFrame =
+                controller.coordinateClientTick(0, false, false, anchor + 20_000_000L, false);
+        assertEquals(0, midFrame.tickCount);
 
-        // 模拟单刻耗时 9ms（超过 8ms 门槛，但未到 1.15x 脱锁）：应立即平滑退回标准锁步且不脱锁
-        now += tickNanos;
-        controller.beforeServerTick(now, tickNanos, false, false);
-        controller.afterServerTick(now + 9_000_000L, tickNanos, false);
-        assertTrue(controller.isLocked(), "9ms 单刻仅应退回标准锁步，不应解除总锁步");
-        assertFalse(controller.isUltraLowLatencyActive(), "服务端单刻 >= 8ms 应立刻退出超低延迟模式");
-        assertFalse(controller.formatDebugHudLine(0).contains("LOCKED(ULL)"));
+        // 逼近动态前导窗口（距下一刻约 4 ms）：应触发帧尾零阻塞派发并唤醒服务端
+        long fireAt = nextTickTarget - 4_000_000L;
+        assertTrue(controller.shouldDispatchEarlyInput(fireAt, nextTickTarget, false, false),
+                "进入动态前导窗口时应触发零阻塞离散输入派发");
+        assertTrue(controller.onEarlyInputDispatchedAndWakeServer(fireAt));
+        assertTrue(controller.isLeadServerTickRequested(fireAt), "已派发前导输入后应立即置位服务端无锁唤醒请求");
 
-        // 验证重新稳定 20 刻后仅在 afterClientTick 周期边界才激活，绝不在 afterServerTick 当刻提前超速激活
-        for (int i = 0; i < 19; i++) {
-            now += tickNanos;
-            controller.beforeServerTick(now, tickNanos, false, false);
-            controller.afterServerTick(now + 2_000_000L, tickNanos, false);
-            controller.afterClientTick();
+        // 同周期内重复检查必须返回 false，杜绝双次派发 handleKeybinds
+        assertFalse(controller.shouldDispatchEarlyInput(fireAt + 500_000L, nextTickTarget, false, false));
+
+        // 服务端在独立线程提前跑完本刻（耗时 3 ms，在 nextTickTarget 前 1 ms 完成）
+        controller.beforeServerTick(fireAt + 100_000L, tickNanos, false, false);
+        controller.afterServerTick(fireAt + 3_100_000L, tickNanos, false);
+
+        // 若不锁帧在刻前 1 ms 再渲染一帧且计时器未溢出（vanillaTicks=0）：返回 keep(0) 保住 20.000 TPS 严密节奏
+        TickLockstepController.ClientTickSchedule preBoundary =
+                controller.coordinateClientTick(0, false, false, nextTickTarget - 1_000_000L, false);
+        assertEquals(0, preBoundary.tickCount);
+        assertEquals(TickLockstepController.TimerPhaseAction.KEEP, preBoundary.phaseAction);
+
+        // 若客户端计时器在刻前 1 ms 提前溢出绕回 0.0（vanillaTicks=1）：必须返回 HOLD_AT_END 钳制相位，杜绝当帧倒退 50 ms
+        TickLockstepController.ClientTickSchedule preBoundaryOverflow =
+                controller.coordinateClientTick(1, false, false, nextTickTarget - 1_000_000L, false);
+        assertEquals(0, preBoundaryOverflow.tickCount);
+        assertEquals(TickLockstepController.TimerPhaseAction.HOLD_AT_END, preBoundaryOverflow.phaseAction);
+        assertTrue(preBoundaryOverflow.targetPartialTick >= 0.95f,
+                "刻前计时器提前溢出时应钳制局部刻于刻尾而非归零倒退");
+
+        // 到达 50 ms 刻边界：服务端早已就绪，客户端 0 ms 等待直接消费并连续对齐局部刻
+        TickLockstepController.ClientTickSchedule onBoundary =
+                controller.coordinateClientTick(1, false, false, nextTickTarget + 100_000L, false);
+        assertEquals(1, onBoundary.tickCount);
+        assertEquals(TickLockstepController.TimerPhaseAction.RESET_TO_ZERO, onBoundary.phaseAction);
+        controller.afterClientTick(nextTickTarget + 400_000L);
+        assertTrue(controller.formatDebugHudLine(0).contains("100%"));
+
+        // 模拟不锁帧 1000 FPS（expectedNextFrameStart == nowNanos，渲染耗时约 0.8 ms）：在距刻边界仅 ~4.5 ms 处精准触发，绝不阻塞
+        for (int f = 0; f < 30; f++) {
+            controller.recordClientFrameTiming(800_000L, 1_000_000L);
         }
-        now += tickNanos;
-        controller.beforeServerTick(now, tickNanos, false, false);
-        controller.afterServerTick(now + 2_000_000L, tickNanos, false);
-        assertFalse(controller.isUltraLowLatencyActive(), "第 20 刻服务端刚完成时应处于待激活态而非提前激活");
-        controller.afterClientTick();
-        assertTrue(controller.isUltraLowLatencyActive(), "客户端消费完最新刻后应在周期边界正式激活超低延迟");
+        long nextTarget2 = nextTickTarget + tickNanos;
+        assertFalse(controller.shouldDispatchEarlyInput(nextTarget2 - 12_000_000L, nextTarget2 - 12_000_000L, false, false));
+        long fireAt2 = nextTarget2 - 4_000_000L;
+        assertTrue(controller.shouldDispatchEarlyInput(fireAt2, fireAt2, false, false),
+                "不锁帧高刷（1000 FPS）模式下应在紧贴动态前导窗口处精准触发零阻塞派发");
+        assertTrue(controller.onEarlyInputDispatchedAndWakeServer(fireAt2));
 
-        // 模拟 /tick rate 4（单刻 250ms，超出 ULL 支持的 10～50 TPS 区间）：beforeServerTick 首刻即应立刻清除 ULL 状态
-        now += tickNanos;
-        controller.beforeServerTick(now, 250_000_000L, false, false);
-        assertFalse(controller.isUltraLowLatencyActive(), "极慢刻速（< 10 TPS）下应立即关闭超低延迟模式");
+        // 模拟服务端突发 14 ms GC 毛刺导致刻边界尚未产出：客户端绝不阻塞，直接 HOLD_AT_END 保持满帧，毛刺结束后下一帧无缝接回
+        TickLockstepController.ClientTickSchedule spikeFrame =
+                controller.coordinateClientTick(1, false, false, nextTarget2 + 500_000L, false);
+        assertEquals(0, spikeFrame.tickCount);
+        assertEquals(TickLockstepController.TimerPhaseAction.HOLD_AT_END, spikeFrame.phaseAction);
+        assertTrue(controller.isLocked(), "单次 14 ms 毛刺不应误脱锁");
+
+        controller.beforeServerTick(fireAt2 + 100_000L, tickNanos, false, false);
+        controller.afterServerTick(nextTarget2 + 10_000_000L, tickNanos, false);
+        TickLockstepController.ClientTickSchedule afterSpike =
+                controller.coordinateClientTick(0, false, false, nextTarget2 + 11_000_000L, false);
+        assertEquals(1, afterSpike.tickCount);
+        controller.afterClientTick(nextTarget2 + 11_300_000L);
+
+        // 模拟 240 Hz 满载（渲染 CPU 耗时 3.8 ms、帧周期 4.17 ms、空闲睡眠仅 0.37 ms）：提前两帧零等待无缝派发
+        for (int f = 0; f < 40; f++) {
+            controller.recordClientFrameTiming(3_800_000L, 4_166_667L);
+        }
+        long nextTarget3 = nextTarget2 + tickNanos;
+        long fullLoadFireAt = nextTarget3 - 8_000_000L;
+        assertTrue(controller.shouldDispatchEarlyInput(fullLoadFireAt, fullLoadFireAt + 366_667L, false, false),
+                "240 Hz 满载（渲染 3.8 ms）下应自动前移触发帧以零等待覆盖服务端刻");
+
+        // 模拟 /tick rate 4（单刻 250 ms，超出 10～50 TPS 支持区间）：应立即停用前导模式并让 1.12.2 睡眠回落原版
+        controller.beforeServerTick(nextTarget3, 250_000_000L, false, false);
+        assertFalse(controller.isLeadInputActive(), "极慢刻速（< 10 TPS）下应立即关闭前导模式");
         assertEquals(TickLockstepController.SERVER_IDLE_FALLBACK_SLEEP, controller.waitServerIdleOrClientInput(10L));
 
         controller.endSingleplayerSession();

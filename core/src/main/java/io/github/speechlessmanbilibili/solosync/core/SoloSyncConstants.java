@@ -13,7 +13,7 @@ public final class SoloSyncConstants {
     public static final String MOD_NAME = "SoloSync";
 
     /** 模组当前语义化版本号 */
-    public static final String MOD_VERSION = "1.1.0";
+    public static final String MOD_VERSION = "1.2.0";
 
     /** 默认配置文件名 */
     public static final String CONFIG_FILE_NAME = "solosync.json";
@@ -39,23 +39,14 @@ public final class SoloSyncConstants {
     /** 轻点潜行与疾跑防滞后回写保护时间窗上限（毫秒），兼顾高延迟多人服务器 */
     public static final long MAX_LOCAL_INPUT_GUARD_WINDOW_MS = 600L;
 
-    /** 单人实体同步 LOD 近处全频（1 刻）默认距离半径（格） */
-    public static final long DEFAULT_ENTITY_SYNC_LOD_NEAR_BLOCKS = 48L;
+    /** 单人实体同步 LOD 活跃实体默认密度预算上限，平时全视距满频，超出时按面积平滑启动距离分层 */
+    public static final long DEFAULT_ENTITY_SYNC_LOD_DENSITY_BUDGET = 100L;
 
-    /** 单人实体同步 LOD 近处全频距离半径下限（格） */
-    public static final long MIN_ENTITY_SYNC_LOD_NEAR_BLOCKS = 16L;
+    /** 单人实体同步 LOD 活跃实体密度预算下限 */
+    public static final long MIN_ENTITY_SYNC_LOD_DENSITY_BUDGET = 20L;
 
-    /** 单人实体同步 LOD 近处全频距离半径上限（格） */
-    public static final long MAX_ENTITY_SYNC_LOD_NEAR_BLOCKS = 128L;
-
-    /** 单人实体同步 LOD 中处半频（2 刻）默认距离半径（格） */
-    public static final long DEFAULT_ENTITY_SYNC_LOD_MID_BLOCKS = 80L;
-
-    /** 单人实体同步 LOD 中处半频距离半径下限（格） */
-    public static final long MIN_ENTITY_SYNC_LOD_MID_BLOCKS = 24L;
-
-    /** 单人实体同步 LOD 中处半频距离半径上限（格） */
-    public static final long MAX_ENTITY_SYNC_LOD_MID_BLOCKS = 192L;
+    /** 单人实体同步 LOD 活跃实体密度预算上限 */
+    public static final long MAX_ENTITY_SYNC_LOD_DENSITY_BUDGET = 500L;
 
     /** 恶魂蓄力膨胀动画经典增强样式标识 */
     public static final String GHAST_STYLE_CLASSIC_ENHANCED = "classic_enhanced";

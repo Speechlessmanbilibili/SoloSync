@@ -107,11 +107,7 @@ public final class SoloSyncForgeConfig {
         for (Consumer<SoloSyncConfig> reader : READERS) {
             reader.accept(cfg);
         }
-        long rawMid = cfg.entitySyncLodMidBlocks;
         SoloSyncConfig.applyRuntimeValues(cfg);
-        if (SoloSyncConfig.get().entitySyncLodMidBlocks != rawMid && SPEC.isLoaded()) {
-            writeFromCoreAndSave();
-        }
     }
 
     /**

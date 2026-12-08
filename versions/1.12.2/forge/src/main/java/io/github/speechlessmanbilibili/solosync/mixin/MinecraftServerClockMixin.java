@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
 /**
- * 1.12.2 MinecraftServer 调度基准时间补偿与超低延迟模式服务端空闲唤醒 Mixin。
+ * 1.12.2 MinecraftServer 调度基准时间补偿与动态前导模式服务端空闲唤醒 Mixin。
  * 1.12.2 服务端主循环使用毫秒字段 currentTime 追踪累计时间，内部保留亚毫秒余数避免截断漂移。
  */
 @Mixin(MinecraftServer.class)
@@ -44,10 +44,10 @@ public abstract class MinecraftServerClockMixin implements MinecraftServerClockA
                     target = "Ljava/lang/Thread;sleep(J)V"
             )
     )
-    private void solosync$interruptibleUltraLowLatencySleep(long sleepMillis) throws InterruptedException {
+    private void solosync$interruptibleLeadSleep(long sleepMillis) throws InterruptedException {
         MinecraftServer self = (MinecraftServer) (Object) this;
         TickLockstepController controller = TickLockstepController.getInstance();
-        if (self.isSinglePlayer() && !self.isDedicatedServer() && controller.isUltraLowLatencyActive()) {
+        if (self.isSinglePlayer() && !self.isDedicatedServer() && controller.isLeadInputActive()) {
             int result = controller.waitServerIdleOrClientInput(sleepMillis);
             if (result == TickLockstepController.SERVER_IDLE_WOKE_FOR_INPUT) {
                 // 仅补足跨过 50ms 所需的剩余增量（原版 sleepMillis = max(1, 50 - i)），避免叠加旧余量触发双刻连发

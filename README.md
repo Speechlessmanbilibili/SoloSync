@@ -42,13 +42,13 @@ Download prebuilt JARs from the [GitHub Releases](https://github.com/Speechlessm
 ### Singleplayer Sync & Low-Latency Pipeline
 
 - **Alternating Client–Server Tick Lockstep & Nanosecond Phase-Locked Timer**: Keeps the integrated server and client ticking in strict 1:1 alternation while driving continuous nanosecond phase-locked `partialTick` interpolation (`nanosecondPhaseLockedTimer`), eliminating beat jitter and high-refresh-rate speed sawtooth on non-multiple-of-20 Hz monitors (such as 144 Hz and 165 Hz); supports `/tick rate`, `/tick freeze`, and `/tick sprint` on modern versions, and automatically disables when opened to LAN.
-- **Experimental Ultra-Low-Latency Same-Tick Roundtrip** (`ultraLowLatencyLockstep`, default `false`): Optional mode across all 6 Minecraft versions that sends client input first and lets the integrated server process and return results within the same tick when server MSPT stays below 8 ms (10–50 TPS), falling back smoothly to standard lockstep whenever load rises without unlocking or double-ticking.
+- **Zero-Wait Dynamic Lead Input Engine** (`lowLatencyLeadInput`, default `true`): Full 6-version zero-blocking low-latency pipeline; once singleplayer lockstep stabilizes, it dynamically computes a lead window (1.5–22 ms) from live server MSPT, dispatches discrete inputs (attack, place, mine, container interact, shield, bow) at the end of a render frame ahead of each tick boundary, and asynchronously wakes the integrated server on another core—with 0 ms client blocking and 100% single-clock rendering, keeping full 240 Hz, VSync, heavy shaders, and uncapped 400–1000 FPS 1% lows untouched while cutting discrete and knockback start latency to ~30 ms and keeping mob AI movement fresh at 2–10 ms.
 - **Automatic Lag Unlock & Steady Recovery**: Immediately unlocks the client when the integrated server falls behind target tick rate so framerate and camera movement stay smooth, then re-engages lockstep after 3 seconds (configurable) of consecutive lag-free ticks.
-- **Post-Tick Deferred Entity Sync, Distance LOD & Zero-Tick Alignment**: Defers singleplayer entity position broadcast until after entity ticking (`deferEntitySyncAfterTick`, 1.16.5+) to eliminate the inherent 1-tick pipeline lag; combines configurable Entity Sync Distance LOD (`entitySyncLod`, default near `48` blocks every tick / mid `80` blocks every 2 ticks / far vanilla cadence, plus automatic MSPT >60% backpressure) with pre-tick loopback packet flushing and zero-tick alignment while skipping LAN worlds and static hanging entities.
+- **Post-Tick Deferred Entity Sync, Smart Type-Aware Overload LOD & Zero-Tick Alignment**: Defers singleplayer entity position broadcast until after entity ticking (`deferEntitySyncAfterTick`, 1.16.5+) to eliminate the inherent 1-tick pipeline lag; combines smart Entity Type Routing & Overload LOD (`entitySyncLod`)—keeping all normal mobs at full-range 1-tick sync up to the active mob density budget (`entitySyncLodDensityBudget`, default `100`), routing items and XP orbs to 2-tick (16 blocks) / 4-tick (32 blocks) and grounded arrows to vanilla 20-tick, and smoothly engaging distance-priority tiering only when active mobs exceed the budget or server MSPT exceeds 60%, while preserving vanilla forced-teleport cadence and skipping LAN worlds and static hanging entities.
 - **Zero Extra Vehicle Lerp & Entity/Projectile Spawn Phase Alignment**: Removes vanilla minecart/boat extra forced interpolation delay and aligns initial previous-tick positions and rotations on spawn so newly spawned entities and AI projectiles never snap back on their first frame.
 - **Time-Conserving Post-Tick Partial Tick Recalculation**: Recomputes frame `partialTick` right after client ticks finish while advancing the clock reference conservatively to prevent long-term drift.
 - **Two-Phase Seamless Falling Block Landing**: Holds landed falling blocks in a lightweight overlay until the exact vanilla chunk section mesh compiled after landing finishes uploading (and cleans up promptly on chunk unload), or automatically uses a short bounded safety hold (`<= 65 ms`) when Sodium, Embeddium, or Rubidium is installed.
-- **Debug Overlays & F3 Sync Telemetry**: Optional `renderServerHitboxes` draws true integrated-server entity hitboxes in green under `F3 + B`, and optional `showDebugSyncHud` appends a compact F3 telemetry line displaying lockstep mode (`LOCKED` / `LOCKED(ULL)` / `UNLOCKED`), MSPT, phase error, unlock count, and active LOD tier.
+- **Debug Overlays & F3 Sync Telemetry**: Optional `renderServerHitboxes` draws true integrated-server entity hitboxes in green under `F3 + B`, and optional `showDebugSyncHud` appends a compact F3 telemetry line displaying lockstep/lead mode (`LOCKED(LEAD ...)` / `LOCKED` / `UNLOCKED`), MSPT, phase error, unlock count, and live LOD density tier.
 
 ### Smooth Mob Animations & Vanilla Visual Fixes
 
@@ -69,7 +69,7 @@ SoloSync can be installed on the **client only** when joining any vanilla or mod
 
 | Feature Group | Client Only | Client & Server |
 | --- | --- | --- |
-| Singleplayer lockstep, server phase-locking, ULL mode, LOD, zero-tick entity sync & pause jump fix | Singleplayer only | Singleplayer only |
+| Singleplayer lockstep, server phase-locking, zero-wait lead input, smart LOD, zero-tick entity sync & pause jump fix | Singleplayer only | Singleplayer only |
 | Nanosecond client timer, post-tick partial tick, two-phase falling blocks, F3 telemetry & inventory 3D preview | Active | Active |
 | Mob body smoothing, Ghast swell, Goat/Hoglin/Shulker/Slime/Wither models, spawner/cape/elytra/swim & trig overflow fixes | Active | Active |
 | Riding camera, rapid input guard, arrow deflection, rotation-packet lerp, 26.x Display & 26.3 interpolation fixes | Active | Active |
@@ -93,11 +93,10 @@ All configuration screens are driven by a unified schema (`SoloSyncConfigSchema`
   "unlockOnServerLag": true,
   "lockstepRecoverySeconds": 3.0,
   "nanosecondPhaseLockedTimer": true,
-  "ultraLowLatencyLockstep": false,
+  "lowLatencyLeadInput": true,
   "syncEntityPositionsEveryTick": true,
   "entitySyncLod": true,
-  "entitySyncLodNearBlocks": 48,
-  "entitySyncLodMidBlocks": 80,
+  "entitySyncLodDensityBudget": 100,
   "deferEntitySyncAfterTick": true,
   "zeroTickEntitySync": true,
   "vehicleZeroExtraLerp": true,

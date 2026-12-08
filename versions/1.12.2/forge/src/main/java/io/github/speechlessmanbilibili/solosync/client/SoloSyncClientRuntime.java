@@ -1,5 +1,6 @@
 package io.github.speechlessmanbilibili.solosync.client;
 
+import io.github.speechlessmanbilibili.solosync.access.EntityArrowGroundAccessor;
 import io.github.speechlessmanbilibili.solosync.access.MinecraftScheduledTasksAccessor;
 import io.github.speechlessmanbilibili.solosync.access.NetworkSystemAccessor;
 import io.github.speechlessmanbilibili.solosync.core.EntitySyncLodPolicy;
@@ -24,6 +25,8 @@ import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.item.EntityFallingBlock;
+import net.minecraft.entity.item.EntityItem;
+import net.minecraft.entity.item.EntityXPOrb;
 import net.minecraft.init.Blocks;
 import net.minecraft.network.NetworkManager;
 import net.minecraft.network.NetworkSystem;
@@ -107,7 +110,7 @@ public final class SoloSyncClientRuntime {
     }
 
     /**
-     * 根据单人零刻同步与实体距离分级 LOD 策略，计算客户端实体位姿插值步数。
+     * 根据单人零刻同步与类型分流/超预算动态距离 LOD 策略，计算客户端实体位姿插值步数。
      */
     public static int resolveClientLerpSteps(Entity entity, int vanillaSteps, float targetYaw) {
         int safeVanilla = Math.max(1, vanillaSteps);
@@ -121,16 +124,17 @@ public final class SoloSyncClientRuntime {
         if (!cfg.entitySyncLod) {
             return MobAnimationMath.chooseZeroTickSteps(entity.rotationYaw, targetYaw);
         }
+        TickLockstepController controller = TickLockstepController.getInstance();
         double distSq = distanceToLocalPlayerSqr(entity);
-        boolean backpressure = TickLockstepController.getInstance().isBackpressureActive();
         return EntitySyncLodPolicy.resolveClientLerpSteps(
-                safeVanilla, true, distSq, cfg.entitySyncLodNearBlocks, cfg.entitySyncLodMidBlocks,
-                backpressure, entity.rotationYaw, targetYaw
+                safeVanilla, true, classifyEntityForLod(entity), distSq,
+                controller.isBackpressureActive(), controller.getLastTrackedNormalEntityCount(),
+                cfg.entitySyncLodDensityBudget, entity.rotationYaw, targetYaw
         );
     }
 
     /**
-     * 根据实体距离分级 LOD 策略，计算客户端头部偏航插值步数。
+     * 根据类型分流与超预算动态距离 LOD 策略，计算客户端头部偏航插值步数。
      */
     public static int resolveClientHeadLerpSteps(Entity entity, int vanillaSteps) {
         int safeVanilla = Math.max(1, vanillaSteps);
@@ -144,11 +148,24 @@ public final class SoloSyncClientRuntime {
         if (!cfg.entitySyncLod) {
             return 1;
         }
+        TickLockstepController controller = TickLockstepController.getInstance();
         double distSq = distanceToLocalPlayerSqr(entity);
-        boolean backpressure = TickLockstepController.getInstance().isBackpressureActive();
         return EntitySyncLodPolicy.resolveClientHeadLerpSteps(
-                safeVanilla, true, distSq, cfg.entitySyncLodNearBlocks, cfg.entitySyncLodMidBlocks, backpressure
+                safeVanilla, true, classifyEntityForLod(entity), distSq,
+                controller.isBackpressureActive(), controller.getLastTrackedNormalEntityCount(),
+                cfg.entitySyncLodDensityBudget
         );
+    }
+
+    private static EntitySyncLodPolicy.EntitySyncCategory classifyEntityForLod(Entity entity) {
+        if (entity instanceof EntityItem || entity instanceof EntityXPOrb) {
+            return EntitySyncLodPolicy.EntitySyncCategory.PASSIVE_DEBRIS;
+        }
+        if (entity instanceof EntityArrowGroundAccessor
+                && ((EntityArrowGroundAccessor) entity).solosync$isInGround()) {
+            return EntitySyncLodPolicy.EntitySyncCategory.STATIC_PROJECTILE;
+        }
+        return EntitySyncLodPolicy.EntitySyncCategory.NORMAL;
     }
 
     private static double distanceToLocalPlayerSqr(Entity entity) {
@@ -223,14 +240,36 @@ public final class SoloSyncClientRuntime {
     }
 
     /**
-     * 在超低延迟模式唤醒内置服务端前，对客户端本地内存通道执行轻量 Netty 栅栏，确保本刻刚发出的 C2S 输入包已投递至服务端队列。
+     * 在动态前导引擎唤醒内置服务端前，对客户端侧与服务端 peer 侧本地内存通道做双向轻量 Netty 栅栏，
+     * 确保本刻刚发出的 C2S 输入包已完全跨过 LocalEventLoop 投递至服务端入站任务队列，消除多核竞态导致的偶发晚到 1 刻。
      */
     public static void fenceClientToServerChannel() {
         Minecraft mc = Minecraft.getMinecraft();
-        NetHandlerPlayClient handler = mc != null ? mc.getConnection() : null;
+        if (mc == null) {
+            return;
+        }
+        NetHandlerPlayClient handler = mc.getConnection();
         NetworkManager clientManager = handler != null ? handler.getNetworkManager() : null;
         if (clientManager != null && clientManager.isLocalChannel() && clientManager.isChannelOpen()) {
             fenceManager(clientManager);
+        }
+        IntegratedServer server = mc.getIntegratedServer();
+        if (server != null && server.isSinglePlayer() && !server.getPublic()) {
+            NetworkSystem netSystem = server.getNetworkSystem();
+            if (netSystem instanceof NetworkSystemAccessor) {
+                List<NetworkManager> managers = ((NetworkSystemAccessor) netSystem).solosync$getNetworkManagers();
+                if (managers != null) {
+                    List<NetworkManager> snapshot;
+                    synchronized (managers) {
+                        snapshot = new ArrayList<>(managers);
+                    }
+                    for (NetworkManager manager : snapshot) {
+                        if (manager != null && manager.isLocalChannel() && manager.isChannelOpen()) {
+                            fenceManager(manager);
+                        }
+                    }
+                }
+            }
         }
     }
 

@@ -37,20 +37,17 @@ public final class SoloSyncConfig {
     /** 是否启用纳秒级客户端计时器与服务端锁相连续局部刻，消除高刷屏非 20 整倍刷新率下的周期性速度锯齿 */
     public boolean nanosecondPhaseLockedTimer = true;
 
-    /** 实验性：单人锁步超低延迟同刻往返模式（客户端先发输入并在同刻内等服务端 < 8ms 回传后当帧渲染，超 8ms 自动平滑退回标准锁步） */
-    public boolean ultraLowLatencyLockstep = false;
+    /** 单人全零阻塞动态前导离散输入模式（默认开启）：按服务端实时 MSPT 动态提前派发按键与交互并异步唤醒服务端，零阻塞保住 240 Hz 满帧与不锁帧 1% Low */
+    public boolean lowLatencyLeadInput = true;
 
     /** 单人模式下是否强制每刻推送全部实体位置 */
     public boolean syncEntityPositionsEveryTick = true;
 
-    /** 单人每刻实体同步是否启用距离分级 LOD 与服务端高负载背压，避免重型刷怪塔与大规模牧场无谓开销 */
+    /** 单人每刻实体同步是否启用类型分流与超预算动态距离 LOD（平时常规生物全视距满频，仅在超密度预算或 MSPT 背压时按距离分层） */
     public boolean entitySyncLod = true;
 
-    /** 单人实体同步 LOD 近处全频（每 1 刻同步）距离半径（单位为格，范围 16～128） */
-    public long entitySyncLodNearBlocks = SoloSyncConstants.DEFAULT_ENTITY_SYNC_LOD_NEAR_BLOCKS;
-
-    /** 单人实体同步 LOD 中处半频（每 2 刻同步）距离半径（单位为格，范围 24～192，且自动不小于近处距离） */
-    public long entitySyncLodMidBlocks = SoloSyncConstants.DEFAULT_ENTITY_SYNC_LOD_MID_BLOCKS;
+    /** 单人实体同步 LOD 活跃实体密度预算上限（范围 20～500），超出时按面积平滑启动近中距分层以防止大型刷怪塔引发 Netty 发包风暴 */
+    public long entitySyncLodDensityBudget = SoloSyncConstants.DEFAULT_ENTITY_SYNC_LOD_DENSITY_BUDGET;
 
     /** 单人模式下是否将服务端实体位置同步延后至实体逻辑刻完成后再发送，消除固有 1 刻（50 ms）管线滞后 */
     public boolean deferEntitySyncAfterTick = true;

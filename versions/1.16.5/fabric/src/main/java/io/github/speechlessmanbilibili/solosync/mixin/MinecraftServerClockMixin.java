@@ -15,13 +15,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.util.function.BooleanSupplier;
 
 /**
- * 1.16.5 Fabric MinecraftServer 调度截止时间补偿与超低延迟模式空闲等待唤醒 Mixin。
+ * 1.16.5 Fabric MinecraftServer 调度截止时间补偿与动态前导模式空闲等待唤醒 Mixin。
  */
 @Mixin(MinecraftServer.class)
 public abstract class MinecraftServerClockMixin implements MinecraftServerClockAccessor {
 
-    /** 超低延迟唤醒退出 waitUntilNextTick 时单次排空服务端待处理任务的最大步数上限，防止自产任务死循环 */
-    private static final int MAX_ULL_DRAIN_TASKS = 1024;
+    /** 动态前导唤醒退出 waitUntilNextTick 时单次排空服务端待处理任务的最大步数上限，防止自产任务死循环 */
+    private static final int MAX_LEAD_DRAIN_TASKS = 1024;
 
     @Shadow
     private long nextTickTime;
@@ -36,7 +36,7 @@ public abstract class MinecraftServerClockMixin implements MinecraftServerClockA
     private boolean solosync$inWaitUntilNextTick = false;
 
     @Unique
-    private boolean solosync$wokeForUltraLowLatency = false;
+    private boolean solosync$wokeForLeadInput = false;
 
     @Override
     public void solosync$compensateTickDeadlineNanos(long waitedNanos) {
@@ -60,18 +60,18 @@ public abstract class MinecraftServerClockMixin implements MinecraftServerClockA
     @Inject(method = "waitUntilNextTick", at = @At("HEAD"))
     private void solosync$enterWaitUntilNextTick(CallbackInfo ci) {
         this.solosync$inWaitUntilNextTick = true;
-        this.solosync$wokeForUltraLowLatency = false;
+        this.solosync$wokeForLeadInput = false;
     }
 
     @Inject(method = "haveTime", at = @At("HEAD"), cancellable = true)
-    private void solosync$wakeOnUltraLowLatencyInput(CallbackInfoReturnable<Boolean> cir) {
+    private void solosync$wakeOnLeadInput(CallbackInfoReturnable<Boolean> cir) {
         if (!this.solosync$inWaitUntilNextTick) {
             return;
         }
         MinecraftServer self = (MinecraftServer) (Object) this;
         if (self.isSingleplayer() && !self.isPublished()
-                && TickLockstepController.getInstance().isUltraLowLatencyServerTickRequested(Util.getNanos())) {
-            this.solosync$wokeForUltraLowLatency = true;
+                && TickLockstepController.getInstance().isLeadServerTickRequested(Util.getNanos())) {
+            this.solosync$wokeForLeadInput = true;
             cir.setReturnValue(false);
         }
     }
@@ -79,11 +79,11 @@ public abstract class MinecraftServerClockMixin implements MinecraftServerClockA
     @Inject(method = "waitUntilNextTick", at = @At("RETURN"))
     private void solosync$exitWaitUntilNextTick(CallbackInfo ci) {
         this.solosync$inWaitUntilNextTick = false;
-        if (this.solosync$wokeForUltraLowLatency) {
-            this.solosync$wokeForUltraLowLatency = false;
+        if (this.solosync$wokeForLeadInput) {
+            this.solosync$wokeForLeadInput = false;
             // 提前退出 managedBlock 后主动排空客户端刚刚投递进来的 C2S 输入包任务，确保本刻 tickServer() 立刻吃进新输入
             int drained = 0;
-            while (drained++ < MAX_ULL_DRAIN_TASKS && this.pollTask()) {
+            while (drained++ < MAX_LEAD_DRAIN_TASKS && this.pollTask()) {
             }
             long nowMs = Util.getMillis();
             long ahead = this.nextTickTime - nowMs;

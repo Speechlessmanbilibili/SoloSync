@@ -1,5 +1,6 @@
 package io.github.speechlessmanbilibili.solosync.mixin;
 
+import io.github.speechlessmanbilibili.solosync.access.AbstractArrowGroundAccessor;
 import io.github.speechlessmanbilibili.solosync.core.EntitySyncLodPolicy;
 import io.github.speechlessmanbilibili.solosync.core.SoloSyncConfig;
 import io.github.speechlessmanbilibili.solosync.core.TickLockstepController;
@@ -11,6 +12,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.animal.Squid;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.projectile.Projectile;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Final;
@@ -27,7 +29,7 @@ import java.util.List;
 /**
  * 1.21.1 服务端实体同步节流优化 Mixin。
  * <ul>
- *   <li>单人模式下启用实体距离分级 LOD 与服务端 MSPT 背压同步，并保障 teleportDelay 原版速率不加速。</li>
+ *   <li>单人模式下启用类型分流与超预算动态距离 LOD（平时常规生物全视距满频，掉落物/经验球与插地箭矢按类型分流），并保障 teleportDelay 原版速率不加速。</li>
  *   <li>修复近战击退冲量 hasImpulse 与首次位移跨刻错拍导致的 1～4 刻滞后（MC-297196）。</li>
  *   <li>提升弹射物首刻、1.21.1 经验球（MC-278249）与鱿鱼（MC-225422）的同步实时性。</li>
  * </ul>
@@ -43,6 +45,9 @@ public abstract class ServerEntityMixin {
 
     /** 经验球与鱿鱼压缩后的最大同步间隔（刻） */
     private static final int SMOOTH_ENTITY_MAX_INTERVAL = 2;
+
+    /** 1.21.1 经验球抖动专项修复的作用平方距离（32 格），避免放大远处刷怪塔经验球 */
+    private static final double XP_ORB_FIX_RANGE_SQ = 32.0 * 32.0;
 
     /** 静止挂件等极低频实体的原版同步周期阈值（原版画与展示框为 Integer.MAX_VALUE） */
     private static final int STATIC_ENTITY_INTERVAL_THRESHOLD = 1000;
@@ -114,12 +119,23 @@ public abstract class ServerEntityMixin {
             }
         } else {
             MinecraftServer server = this.level.getServer();
+            double nearestDistSq = Double.NaN;
             if (cfg.syncEntityPositionsEveryTick && server.isSingleplayer() && !server.isPublished()) {
-                double nearestDistSq = cfg.entitySyncLod ? this.solosync$nearestPlayerDistanceSqr() : 0.0;
-                boolean backpressure = cfg.entitySyncLod && TickLockstepController.getInstance().isBackpressureActive();
+                TickLockstepController controller = TickLockstepController.getInstance();
+                EntitySyncLodPolicy.EntitySyncCategory category = this.solosync$classifyEntity();
+                nearestDistSq = cfg.entitySyncLod ? this.solosync$nearestPlayerDistanceSqr() : 0.0;
+                if (cfg.entitySyncLod
+                        && this.updateInterval > 1
+                        && category == EntitySyncLodPolicy.EntitySyncCategory.NORMAL
+                        && Double.isFinite(nearestDistSq)
+                        && nearestDistSq <= EntitySyncLodPolicy.ACTIVE_COUNT_MAX_RANGE_SQ) {
+                    controller.recordTrackedNormalEntity();
+                }
+                boolean backpressure = cfg.entitySyncLod && controller.isBackpressureActive();
+                int activeCount = cfg.entitySyncLod ? controller.getLastTrackedNormalEntityCount() : 0;
                 effectiveInterval = EntitySyncLodPolicy.resolveServerInterval(
-                        this.updateInterval, cfg.entitySyncLod, nearestDistSq,
-                        cfg.entitySyncLodNearBlocks, cfg.entitySyncLodMidBlocks, backpressure
+                        this.updateInterval, cfg.entitySyncLod, category, nearestDistSq,
+                        backpressure, activeCount, cfg.entitySyncLodDensityBudget
                 );
             }
             if (cfg.fixKnockbackSyncDelay && this.solosync$impulseFollowUpTicks > 0) {
@@ -127,7 +143,17 @@ public abstract class ServerEntityMixin {
             } else if (cfg.fixEntitySpawnPhase && this.entity instanceof Projectile && this.tickCount <= PROJECTILE_SPAWN_SYNC_TICKS) {
                 effectiveInterval = 1;
             } else if (cfg.fixExperienceOrbJitter && this.entity instanceof ExperienceOrb) {
-                effectiveInterval = Math.min(effectiveInterval, SMOOTH_ENTITY_MAX_INTERVAL);
+                // 纯单人且已启用实体同步 LOD 时，经验球已按 16 格 2 刻 / 32 格 4 刻与超载收缩分流，不再用固定 32 格 2 刻覆盖超载降压
+                boolean handledBySingleplayerLod = cfg.syncEntityPositionsEveryTick
+                        && cfg.entitySyncLod
+                        && server.isSingleplayer()
+                        && !server.isPublished();
+                if (!handledBySingleplayerLod) {
+                    double distSq = Double.isNaN(nearestDistSq) ? this.solosync$nearestPlayerDistanceSqr() : nearestDistSq;
+                    if (Double.isFinite(distSq) && distSq <= XP_ORB_FIX_RANGE_SQ) {
+                        effectiveInterval = Math.min(effectiveInterval, SMOOTH_ENTITY_MAX_INTERVAL);
+                    }
+                }
             } else if (cfg.smoothSquidMovement && this.entity instanceof Squid) {
                 effectiveInterval = Math.min(effectiveInterval, SMOOTH_ENTITY_MAX_INTERVAL);
             }
@@ -169,6 +195,17 @@ public abstract class ServerEntityMixin {
         if (this.solosync$impulseFollowUpTicks > 0) {
             this.solosync$impulseFollowUpTicks--;
         }
+    }
+
+    @Unique
+    private EntitySyncLodPolicy.EntitySyncCategory solosync$classifyEntity() {
+        if (this.entity instanceof ItemEntity || this.entity instanceof ExperienceOrb) {
+            return EntitySyncLodPolicy.EntitySyncCategory.PASSIVE_DEBRIS;
+        }
+        if (this.entity instanceof AbstractArrowGroundAccessor arrow && arrow.solosync$isInGround()) {
+            return EntitySyncLodPolicy.EntitySyncCategory.STATIC_PROJECTILE;
+        }
+        return EntitySyncLodPolicy.EntitySyncCategory.NORMAL;
     }
 
     @Unique

@@ -1,5 +1,6 @@
 package io.github.speechlessmanbilibili.solosync.mixin;
 
+import io.github.speechlessmanbilibili.solosync.access.EntityArrowGroundAccessor;
 import io.github.speechlessmanbilibili.solosync.core.EntitySyncLodPolicy;
 import io.github.speechlessmanbilibili.solosync.core.SoloSyncConfig;
 import io.github.speechlessmanbilibili.solosync.core.TickLockstepController;
@@ -7,6 +8,8 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityTracker;
 import net.minecraft.entity.EntityTrackerEntry;
 import net.minecraft.entity.IProjectile;
+import net.minecraft.entity.item.EntityItem;
+import net.minecraft.entity.item.EntityXPOrb;
 import net.minecraft.entity.passive.EntitySquid;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.server.MinecraftServer;
@@ -24,7 +27,7 @@ import java.util.List;
 
 /**
  * 1.12.2 服务端实体同步节流优化 Mixin。
- * 涵盖纯本地单人距离分级 LOD 与背压同步（自动避开局域网联机与画、物品展示框等静止实体）、
+ * 涵盖纯本地单人类型分流与超预算动态距离 LOD（平时常规生物全视距满频，掉落物/经验球与插地箭矢按类型分流）、
  * ticksSinceLastForcedTeleport 原版速率保护、近战击退跨刻跟进（MC-297196）、弹射物首刻同步与鱿鱼游动同步（MC-225422）。
  */
 @Mixin(EntityTrackerEntry.class)
@@ -109,11 +112,21 @@ public abstract class EntityTrackerEntryMixin {
                     && server.isSinglePlayer()
                     && !server.isDedicatedServer()
                     && TickLockstepController.getInstance().isSingleplayerSessionActive()) {
+                TickLockstepController controller = TickLockstepController.getInstance();
+                EntitySyncLodPolicy.EntitySyncCategory category = this.solosync$classifyEntity();
                 double nearestDistSq = cfg.entitySyncLod ? this.solosync$nearestPlayerDistanceSqr() : 0.0;
-                boolean backpressure = cfg.entitySyncLod && TickLockstepController.getInstance().isBackpressureActive();
+                if (cfg.entitySyncLod
+                        && this.updateFrequency > 1
+                        && category == EntitySyncLodPolicy.EntitySyncCategory.NORMAL
+                        && Double.isFinite(nearestDistSq)
+                        && nearestDistSq <= EntitySyncLodPolicy.ACTIVE_COUNT_MAX_RANGE_SQ) {
+                    controller.recordTrackedNormalEntity();
+                }
+                boolean backpressure = cfg.entitySyncLod && controller.isBackpressureActive();
+                int activeCount = cfg.entitySyncLod ? controller.getLastTrackedNormalEntityCount() : 0;
                 effectiveFrequency = EntitySyncLodPolicy.resolveServerInterval(
-                        this.updateFrequency, cfg.entitySyncLod, nearestDistSq,
-                        cfg.entitySyncLodNearBlocks, cfg.entitySyncLodMidBlocks, backpressure
+                        this.updateFrequency, cfg.entitySyncLod, category, nearestDistSq,
+                        backpressure, activeCount, cfg.entitySyncLodDensityBudget
                 );
             }
             if (cfg.fixKnockbackSyncDelay && this.solosync$impulseFollowUpTicks > 0) {
@@ -161,6 +174,18 @@ public abstract class EntityTrackerEntryMixin {
         if (this.solosync$impulseFollowUpTicks > 0) {
             this.solosync$impulseFollowUpTicks--;
         }
+    }
+
+    @Unique
+    private EntitySyncLodPolicy.EntitySyncCategory solosync$classifyEntity() {
+        if (this.trackedEntity instanceof EntityItem || this.trackedEntity instanceof EntityXPOrb) {
+            return EntitySyncLodPolicy.EntitySyncCategory.PASSIVE_DEBRIS;
+        }
+        if (this.trackedEntity instanceof EntityArrowGroundAccessor
+                && ((EntityArrowGroundAccessor) this.trackedEntity).solosync$isInGround()) {
+            return EntitySyncLodPolicy.EntitySyncCategory.STATIC_PROJECTILE;
+        }
+        return EntitySyncLodPolicy.EntitySyncCategory.NORMAL;
     }
 
     @Unique

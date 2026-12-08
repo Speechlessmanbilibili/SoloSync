@@ -2,6 +2,7 @@ package io.github.speechlessmanbilibili.solosync.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.speechlessmanbilibili.solosync.SoloSyncCommon;
+import io.github.speechlessmanbilibili.solosync.access.AbstractArrowGroundAccessor;
 import io.github.speechlessmanbilibili.solosync.access.ConnectionChannelAccessor;
 import io.github.speechlessmanbilibili.solosync.core.EntitySyncLodPolicy;
 import io.github.speechlessmanbilibili.solosync.core.FallingBlockHoldTracker;
@@ -25,8 +26,10 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerConnectionListener;
 import net.minecraft.util.Util;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.item.FallingBlockEntity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.block.ConcretePowderBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
@@ -77,7 +80,7 @@ public final class SoloSyncClientRuntime {
     }
 
     /**
-     * 根据当前单人零刻同步与实体距离分级 LOD 策略，计算客户端实体位姿插值步数。
+     * 根据当前单人零刻同步与类型分流/超预算动态距离 LOD 策略，计算客户端实体位姿插值步数。
      */
     public static int resolveClientLerpSteps(Entity entity, int vanillaSteps, float targetYaw) {
         int safeVanilla = Math.max(1, vanillaSteps);
@@ -91,16 +94,17 @@ public final class SoloSyncClientRuntime {
         if (!cfg.entitySyncLod) {
             return MobAnimationMath.chooseZeroTickSteps(entity.getYRot(), targetYaw);
         }
+        TickLockstepController controller = TickLockstepController.getInstance();
         double distSq = distanceToLocalPlayerSqr(entity);
-        boolean backpressure = TickLockstepController.getInstance().isBackpressureActive();
         return EntitySyncLodPolicy.resolveClientLerpSteps(
-                safeVanilla, true, distSq, cfg.entitySyncLodNearBlocks, cfg.entitySyncLodMidBlocks,
-                backpressure, entity.getYRot(), targetYaw
+                safeVanilla, true, classifyEntityForLod(entity), distSq,
+                controller.isBackpressureActive(), controller.getLastTrackedNormalEntityCount(),
+                cfg.entitySyncLodDensityBudget, entity.getYRot(), targetYaw
         );
     }
 
     /**
-     * 根据实体距离分级 LOD 策略，计算客户端头部偏航插值步数。
+     * 根据类型分流与超预算动态距离 LOD 策略，计算客户端头部偏航插值步数。
      */
     public static int resolveClientHeadLerpSteps(Entity entity, int vanillaSteps) {
         int safeVanilla = Math.max(1, vanillaSteps);
@@ -114,11 +118,23 @@ public final class SoloSyncClientRuntime {
         if (!cfg.entitySyncLod) {
             return 1;
         }
+        TickLockstepController controller = TickLockstepController.getInstance();
         double distSq = distanceToLocalPlayerSqr(entity);
-        boolean backpressure = TickLockstepController.getInstance().isBackpressureActive();
         return EntitySyncLodPolicy.resolveClientHeadLerpSteps(
-                safeVanilla, true, distSq, cfg.entitySyncLodNearBlocks, cfg.entitySyncLodMidBlocks, backpressure
+                safeVanilla, true, classifyEntityForLod(entity), distSq,
+                controller.isBackpressureActive(), controller.getLastTrackedNormalEntityCount(),
+                cfg.entitySyncLodDensityBudget
         );
+    }
+
+    private static EntitySyncLodPolicy.EntitySyncCategory classifyEntityForLod(Entity entity) {
+        if (entity instanceof ItemEntity || entity instanceof ExperienceOrb) {
+            return EntitySyncLodPolicy.EntitySyncCategory.PASSIVE_DEBRIS;
+        }
+        if (entity instanceof AbstractArrowGroundAccessor arrow && arrow.solosync$isInGround()) {
+            return EntitySyncLodPolicy.EntitySyncCategory.STATIC_PROJECTILE;
+        }
+        return EntitySyncLodPolicy.EntitySyncCategory.NORMAL;
     }
 
     private static double distanceToLocalPlayerSqr(Entity entity) {
@@ -187,14 +203,34 @@ public final class SoloSyncClientRuntime {
     }
 
     /**
-     * 在超低延迟模式唤醒内置服务端前，对客户端本地内存通道执行轻量 Netty 栅栏，确保本刻刚发出的 C2S 输入包已投递至服务端队列。
+     * 在动态前导引擎唤醒内置服务端前，对客户端侧与服务端 peer 侧本地内存通道做双向轻量 Netty 栅栏，
+     * 确保本刻刚发出的 C2S 输入包已完全跨过 LocalEventLoop 投递至服务端入站任务队列，消除多核竞态导致的偶发晚到 1 刻。
      */
     public static void fenceClientToServerChannel() {
         Minecraft mc = Minecraft.getInstance();
-        ClientPacketListener listener = mc != null ? mc.getConnection() : null;
+        if (mc == null) {
+            return;
+        }
+        ClientPacketListener listener = mc.getConnection();
         Connection clientConn = listener != null ? listener.getConnection() : null;
         if (clientConn != null && clientConn.isMemoryConnection() && clientConn.isConnected()) {
             fenceConnection(clientConn);
+        }
+        MinecraftServer server = mc.getSingleplayerServer();
+        if (server != null && server.isSingleplayer() && !server.isPublished()) {
+            ServerConnectionListener serverConn = server.getConnection();
+            if (serverConn != null) {
+                List<Connection> connections = serverConn.getConnections();
+                List<Connection> snapshot;
+                synchronized (connections) {
+                    snapshot = new ArrayList<>(connections);
+                }
+                for (Connection conn : snapshot) {
+                    if (conn != null && conn.isMemoryConnection() && conn.isConnected()) {
+                        fenceConnection(conn);
+                    }
+                }
+            }
         }
     }
 

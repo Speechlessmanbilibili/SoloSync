@@ -271,24 +271,18 @@ public final class SoloSyncConfigSchema {
                 c -> c.lockstepRecoverySeconds, (c, v) -> c.lockstepRecoverySeconds = v));
         list.add(new BoolOption("nanosecondPhaseLockedTimer", Category.SYNC, ALL_VERSIONS, true,
                 c -> c.nanosecondPhaseLockedTimer, (c, v) -> c.nanosecondPhaseLockedTimer = v));
-        list.add(new BoolOption("ultraLowLatencyLockstep", Category.SYNC, ALL_VERSIONS, false,
-                c -> c.ultraLowLatencyLockstep, (c, v) -> c.ultraLowLatencyLockstep = v));
+        list.add(new BoolOption("lowLatencyLeadInput", Category.SYNC, ALL_VERSIONS, true,
+                c -> c.lowLatencyLeadInput, (c, v) -> c.lowLatencyLeadInput = v));
         list.add(new BoolOption("syncEntityPositionsEveryTick", Category.SYNC, ALL_VERSIONS, true,
                 c -> c.syncEntityPositionsEveryTick, (c, v) -> c.syncEntityPositionsEveryTick = v));
         list.add(new BoolOption("entitySyncLod", Category.SYNC, ALL_VERSIONS, true,
                 c -> c.entitySyncLod, (c, v) -> c.entitySyncLod = v));
-        list.add(new LongOption("entitySyncLodNearBlocks", Category.SYNC, ALL_VERSIONS,
-                SoloSyncConstants.DEFAULT_ENTITY_SYNC_LOD_NEAR_BLOCKS,
-                SoloSyncConstants.MIN_ENTITY_SYNC_LOD_NEAR_BLOCKS,
-                SoloSyncConstants.MAX_ENTITY_SYNC_LOD_NEAR_BLOCKS, 4L,
-                Arrays.asList(16L, 24L, 32L, 48L, 64L, 80L, 96L, 128L), DisplayFormat.BLOCKS,
-                c -> c.entitySyncLodNearBlocks, (c, v) -> c.entitySyncLodNearBlocks = v));
-        list.add(new LongOption("entitySyncLodMidBlocks", Category.SYNC, ALL_VERSIONS,
-                SoloSyncConstants.DEFAULT_ENTITY_SYNC_LOD_MID_BLOCKS,
-                SoloSyncConstants.MIN_ENTITY_SYNC_LOD_MID_BLOCKS,
-                SoloSyncConstants.MAX_ENTITY_SYNC_LOD_MID_BLOCKS, 4L,
-                Arrays.asList(24L, 32L, 48L, 64L, 80L, 96L, 128L, 160L, 192L), DisplayFormat.BLOCKS,
-                c -> c.entitySyncLodMidBlocks, (c, v) -> c.entitySyncLodMidBlocks = v));
+        list.add(new LongOption("entitySyncLodDensityBudget", Category.SYNC, ALL_VERSIONS,
+                SoloSyncConstants.DEFAULT_ENTITY_SYNC_LOD_DENSITY_BUDGET,
+                SoloSyncConstants.MIN_ENTITY_SYNC_LOD_DENSITY_BUDGET,
+                SoloSyncConstants.MAX_ENTITY_SYNC_LOD_DENSITY_BUDGET, 10L,
+                Arrays.asList(20L, 40L, 60L, 80L, 100L, 150L, 200L, 300L, 500L), DisplayFormat.PLAIN,
+                c -> c.entitySyncLodDensityBudget, (c, v) -> c.entitySyncLodDensityBudget = v));
         list.add(new BoolOption("deferEntitySyncAfterTick", Category.SYNC, MC_1_16_5_PLUS, true,
                 c -> c.deferEntitySyncAfterTick, (c, v) -> c.deferEntitySyncAfterTick = v));
         list.add(new BoolOption("zeroTickEntitySync", Category.SYNC, ALL_VERSIONS, true,
@@ -440,13 +434,10 @@ public final class SoloSyncConfigSchema {
         }
     }
 
-    /** 按 Schema 统一校验与钳制全部配置字段，并维护跨字段单调不变量（中处距离不小于近处距离） */
+    /** 按 Schema 统一校验与钳制全部配置字段 */
     public static void sanitizeValues(SoloSyncConfig cfg) {
         for (OptionSpec<?> opt : ALL_OPTIONS) {
             opt.sanitize(cfg);
-        }
-        if (cfg.entitySyncLodMidBlocks < cfg.entitySyncLodNearBlocks) {
-            cfg.entitySyncLodMidBlocks = cfg.entitySyncLodNearBlocks;
         }
     }
 
