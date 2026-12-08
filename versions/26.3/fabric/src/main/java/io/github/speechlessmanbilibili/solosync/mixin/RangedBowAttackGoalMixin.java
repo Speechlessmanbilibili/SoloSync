@@ -9,7 +9,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
 /**
- * 1.20.1 骷髅等弓手生物侧移瞄准防头部抽搐 Mixin（MC-121706）。
+ * 26.3 Fabric 骷髅等弓手生物侧移瞄准防头部抽搐 Mixin（MC-121706）。
+ * 在侧移分支调用 Monster#lookAt 后同步刷新 LookControl 目标，避免下一刻视线控制器将俯仰强行归零。
  */
 @Mixin(RangedBowAttackGoal.class)
 public abstract class RangedBowAttackGoalMixin {

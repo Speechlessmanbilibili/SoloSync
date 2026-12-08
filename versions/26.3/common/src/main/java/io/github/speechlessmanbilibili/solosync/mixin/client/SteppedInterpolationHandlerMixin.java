@@ -34,11 +34,6 @@ public abstract class SteppedInterpolationHandlerMixin extends AbstractInterpola
         super(entity, interpolationSteps);
     }
 
-    @Inject(method = "setInterpolationLength", at = @At("TAIL"))
-    private void solosync$trackCustomInterpolationLength(int steps, CallbackInfo ci) {
-        this.solosync$originalSteps = steps;
-    }
-
     @ModifyVariable(method = "startInterpolating", at = @At("HEAD"), argsOnly = true, ordinal = 0)
     private PositionPath solosync$simplifyPathOnZeroTick(PositionPath path) {
         if (!this.entity.level().isClientSide()
