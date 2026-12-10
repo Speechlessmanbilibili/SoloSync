@@ -1,0 +1,493 @@
+package io.github.speechlessmanbilibili.solosync.client;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import io.github.speechlessmanbilibili.solosync.SoloSyncCommon;
+import io.github.speechlessmanbilibili.solosync.access.AbstractArrowGroundAccessor;
+import io.github.speechlessmanbilibili.solosync.access.ConnectionChannelAccessor;
+import io.github.speechlessmanbilibili.solosync.core.EntitySyncLodPolicy;
+import io.github.speechlessmanbilibili.solosync.core.FallingBlockHoldTracker;
+import io.github.speechlessmanbilibili.solosync.core.LocalInputGuard;
+import io.github.speechlessmanbilibili.solosync.core.MobAnimationMath;
+import io.github.speechlessmanbilibili.solosync.core.SoloSyncConfig;
+import io.github.speechlessmanbilibili.solosync.core.TickLockstepController;
+import io.netty.channel.Channel;
+import io.netty.channel.EventLoop;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.block.MovingBlockRenderState;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.Connection;
+import net.minecraft.network.syncher.EntityDataSerializer;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerConnectionListener;
+import net.minecraft.util.Util;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ExperienceOrb;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.item.FallingBlockEntity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.level.block.ConcretePowderBlock;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.state.BlockState;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * SoloSync 26.4 客户端运行时协调器。
+ * 适配 Minecraft 26.4 的 PacketProcessor 与 SubmitNodeCollector 现代渲染管线，
+ * 负责本地回环连接排空、零刻同步判定、轻点输入过滤与下落方块无缝补绘。
+ */
+public final class SoloSyncClientRuntime {
+
+    /** Sodium 渲染器活跃时采用的短兜底等待时间（毫秒），匹配其异步区块重建节奏 */
+    private static final long SODIUM_FALLING_BLOCK_HOLD_MS = 65L;
+
+    /** 原版 Entity 共享标志位在 SynchedEntityData 中的固定索引编号 */
+    private static final int SHARED_FLAGS_DATA_ID = 0;
+
+    /** 无外轮廓高亮时的轮廓色常量（ARGB 0 表示禁用轮廓） */
+    private static final int NO_OUTLINE_COLOR = 0;
+
+    /** 纯单人本地 Netty 事件循环空栅栏的安全超时上限（微秒），正常本地通道耗时通常不足 50 微秒 */
+    private static final long NETTY_FENCE_TIMEOUT_MICROS = 1500L;
+
+    private static final FallingBlockHoldTracker<BlockState> FALLING_BLOCK_TRACKER = new FallingBlockHoldTracker<>();
+
+    private SoloSyncClientRuntime() {
+    }
+
+    /**
+     * 判断当前是否运行在纯本地单人内置服务端环境（未对局域网公开）。
+     */
+    public static boolean isLocalSingleplayer() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.hasSingleplayerServer()
+                && mc.getSingleplayerServer() != null
+                && !mc.getSingleplayerServer().isPublished();
+    }
+
+    /**
+     * 判断当前是否应启用零刻实体同步（仅在本地单人且配置开启时生效）。
+     */
+    public static boolean isZeroTickSyncActive() {
+        return SoloSyncConfig.get().zeroTickEntitySync
+                && isLocalSingleplayer()
+                && TickLockstepController.getInstance().isSingleplayerSessionActive();
+    }
+
+    /**
+     * 判断指定实体当前是否落入单人实体同步 LOD 的 1 刻全频档位。
+     */
+    public static boolean isEntityInNearSyncLod(Entity entity) {
+        if (!isZeroTickSyncActive() || entity == null || entity instanceof LocalPlayer) {
+            return false;
+        }
+        SoloSyncConfig cfg = SoloSyncConfig.get();
+        if (!cfg.syncEntityPositionsEveryTick) {
+            return false;
+        }
+        if (!cfg.entitySyncLod) {
+            return true;
+        }
+        int vanillaInterval = entity.getType().updateInterval();
+        if (vanillaInterval <= 0) {
+            vanillaInterval = 3;
+        }
+        TickLockstepController controller = TickLockstepController.getInstance();
+        double distSq = distanceToLocalPlayerSqr(entity);
+        return EntitySyncLodPolicy.resolveServerInterval(
+                vanillaInterval, true, classifyEntityForLod(entity), distSq,
+                controller.isBackpressureActive(), controller.getLastTrackedNormalEntityCount(),
+                cfg.entitySyncLodDensityBudget
+        ) <= 1;
+    }
+
+    /**
+     * 根据当前单人零刻同步与类型分流/超预算动态距离 LOD 策略，计算客户端实体位姿插值步数。
+     */
+    public static int resolveClientLerpSteps(Entity entity, int vanillaSteps, float targetYaw) {
+        int safeVanilla = Math.max(1, vanillaSteps);
+        if (!isZeroTickSyncActive() || entity == null || entity instanceof LocalPlayer) {
+            return safeVanilla;
+        }
+        SoloSyncConfig cfg = SoloSyncConfig.get();
+        if (!cfg.syncEntityPositionsEveryTick) {
+            return safeVanilla;
+        }
+        if (!cfg.entitySyncLod) {
+            return MobAnimationMath.chooseZeroTickSteps(entity.getYRot(), targetYaw);
+        }
+        TickLockstepController controller = TickLockstepController.getInstance();
+        double distSq = distanceToLocalPlayerSqr(entity);
+        return EntitySyncLodPolicy.resolveClientLerpSteps(
+                safeVanilla, true, classifyEntityForLod(entity), distSq,
+                controller.isBackpressureActive(), controller.getLastTrackedNormalEntityCount(),
+                cfg.entitySyncLodDensityBudget, entity.getYRot(), targetYaw
+        );
+    }
+
+    /**
+     * 根据类型分流与超预算动态距离 LOD 策略，计算客户端头部偏航插值步数。
+     */
+    public static int resolveClientHeadLerpSteps(Entity entity, int vanillaSteps) {
+        int safeVanilla = Math.max(1, vanillaSteps);
+        if (!isZeroTickSyncActive() || entity == null || entity instanceof LocalPlayer) {
+            return safeVanilla;
+        }
+        SoloSyncConfig cfg = SoloSyncConfig.get();
+        if (!cfg.syncEntityPositionsEveryTick) {
+            return safeVanilla;
+        }
+        if (!cfg.entitySyncLod) {
+            return 1;
+        }
+        TickLockstepController controller = TickLockstepController.getInstance();
+        double distSq = distanceToLocalPlayerSqr(entity);
+        return EntitySyncLodPolicy.resolveClientHeadLerpSteps(
+                safeVanilla, true, classifyEntityForLod(entity), distSq,
+                controller.isBackpressureActive(), controller.getLastTrackedNormalEntityCount(),
+                cfg.entitySyncLodDensityBudget
+        );
+    }
+
+    private static EntitySyncLodPolicy.EntitySyncCategory classifyEntityForLod(Entity entity) {
+        if (entity instanceof ItemEntity || entity instanceof ExperienceOrb) {
+            return EntitySyncLodPolicy.EntitySyncCategory.PASSIVE_DEBRIS;
+        }
+        if (entity instanceof AbstractArrowGroundAccessor arrow && arrow.solosync$isInGround()) {
+            return EntitySyncLodPolicy.EntitySyncCategory.STATIC_PROJECTILE;
+        }
+        return EntitySyncLodPolicy.EntitySyncCategory.NORMAL;
+    }
+
+    private static double distanceToLocalPlayerSqr(Entity entity) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null) {
+            return Double.NaN;
+        }
+        return entity.distanceToSqr(player);
+    }
+
+    /**
+     * 在单人客户端刻开始前排空排队入站网络包处理器，
+     * 保证内置服务端刚产出的位置、受击泛红、音效与击退状态当刻生效；
+     * 不再额外调用 connection.tick()，避免与 MultiPlayerGameMode.tick() 叠加形成 40Hz 双倍连接滴答污染。
+     */
+    public static void flushLocalLoopbackPackets() {
+        if (!isLocalSingleplayer()) {
+            return;
+        }
+        SoloSyncConfig cfg = SoloSyncConfig.get();
+        if (!cfg.tickLockstep && !cfg.zeroTickEntitySync) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        ClientPacketListener listener = mc.getConnection();
+        if (listener == null) {
+            return;
+        }
+        Connection connection = listener.getConnection();
+        if (connection != null && connection.isMemoryConnection() && connection.isConnected()) {
+            mc.packetProcessor().processQueuedPackets();
+        }
+    }
+
+    /**
+     * 在内置服务端完成当前刻后、唤醒客户端前，对本地内存 Netty 双向通道执行轻量事件循环栅栏，
+     * 确保本刻尾部发包已完全跨越 Netty LocalEventLoop 投递至客户端入站队列，消除多核竞态导致的偶发 1 刻回滞。
+     */
+    public static void fenceLocalNettyChannels(MinecraftServer server) {
+        if (server == null || !server.isSingleplayer() || server.isPublished()) {
+            return;
+        }
+        SoloSyncConfig cfg = SoloSyncConfig.get();
+        if (!cfg.tickLockstep && !cfg.zeroTickEntitySync) {
+            return;
+        }
+        ServerConnectionListener serverConn = server.getConnection();
+        if (serverConn != null) {
+            List<Connection> connections = serverConn.getConnections();
+            List<Connection> snapshot;
+            synchronized (connections) {
+                snapshot = new ArrayList<>(connections);
+            }
+            for (Connection conn : snapshot) {
+                if (conn != null && conn.isMemoryConnection() && conn.isConnected()) {
+                    fenceConnection(conn);
+                }
+            }
+        }
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc != null ? mc.player : null;
+        ClientPacketListener listener = player != null ? player.connection : null;
+        Connection clientConn = listener != null ? listener.getConnection() : null;
+        if (clientConn != null && clientConn.isMemoryConnection() && clientConn.isConnected()) {
+            fenceConnection(clientConn);
+        }
+    }
+
+    /**
+     * 在动态前导引擎唤醒内置服务端前，对客户端侧与服务端 peer 侧本地内存通道做双向轻量 Netty 栅栏，
+     * 确保本刻刚发出的 C2S 输入包已完全跨过 LocalEventLoop 投递至服务端入站任务队列，消除多核竞态导致的偶发晚到 1 刻。
+     */
+    public static void fenceClientToServerChannel() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null) {
+            return;
+        }
+        ClientPacketListener listener = mc.getConnection();
+        Connection clientConn = listener != null ? listener.getConnection() : null;
+        if (clientConn != null && clientConn.isMemoryConnection() && clientConn.isConnected()) {
+            fenceConnection(clientConn);
+        }
+        MinecraftServer server = mc.getSingleplayerServer();
+        if (server != null && server.isSingleplayer() && !server.isPublished()) {
+            ServerConnectionListener serverConn = server.getConnection();
+            if (serverConn != null) {
+                List<Connection> connections = serverConn.getConnections();
+                List<Connection> snapshot;
+                synchronized (connections) {
+                    snapshot = new ArrayList<>(connections);
+                }
+                for (Connection conn : snapshot) {
+                    if (conn != null && conn.isMemoryConnection() && conn.isConnected()) {
+                        fenceConnection(conn);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void fenceConnection(Connection connection) {
+        if (!(connection instanceof ConnectionChannelAccessor accessor)) {
+            return;
+        }
+        Channel channel = accessor.solosync$getChannel();
+        if (channel == null || !channel.isOpen()) {
+            return;
+        }
+        EventLoop loop = channel.eventLoop();
+        if (loop == null || loop.inEventLoop() || loop.isShuttingDown()) {
+            return;
+        }
+        CountDownLatch latch = new CountDownLatch(1);
+        try {
+            loop.execute(latch::countDown);
+            latch.await(NETTY_FENCE_TIMEOUT_MICROS, TimeUnit.MICROSECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException ignored) {
+            // 通道并发关闭或事件循环已终止时直接跳过，不影响正常退档
+        }
+    }
+
+    /**
+     * 退出世界或断开连接时统一清理全部客户端瞬态状态。
+     */
+    public static void onClientLevelCleared() {
+        FALLING_BLOCK_TRACKER.clearAll();
+        LocalInputGuard.getInstance().reset();
+        TickLockstepController.getInstance().endSingleplayerSession();
+    }
+
+    /**
+     * 在写入本地玩家 SynchedEntityData 之前，预先过滤服务端滞后回传的潜行、疾跑与普通站立蹲伏姿态回写（MC-248973）。
+     * 仅在本地主动切换输入键后的短暂保护时间窗内生效，既避免先污染再回写，也不吞服务端权威状态。
+     */
+    @SuppressWarnings("unchecked")
+    public static List<SynchedEntityData.DataValue<?>> filterLocalPlayerEntityData(
+            LocalPlayer localPlayer, List<SynchedEntityData.DataValue<?>> values) {
+        if (values == null || values.isEmpty()) {
+            return values;
+        }
+        long now = Util.getMillis();
+        LocalInputGuard guard = LocalInputGuard.getInstance();
+        boolean shiftProtected = guard.isShiftProtected(now);
+        boolean sprintProtected = guard.isSprintProtected(now);
+        if (!shiftProtected && !sprintProtected) {
+            return values;
+        }
+
+        boolean localShift = localPlayer.isShiftKeyDown();
+        boolean localSprint = localPlayer.isSprinting();
+        Pose localPose = localPlayer.getPose();
+        List<SynchedEntityData.DataValue<?>> filtered = null;
+
+        for (int i = 0; i < values.size(); i++) {
+            SynchedEntityData.DataValue<?> entry = values.get(i);
+            if (entry.id() == SHARED_FLAGS_DATA_ID && entry.value() instanceof Byte serverFlags) {
+                byte masked = guard.maskServerSharedFlags(serverFlags, localShift, localSprint, now);
+                if (masked != serverFlags) {
+                    if (filtered == null) {
+                        filtered = new ArrayList<>(values.subList(0, i));
+                    }
+                    EntityDataSerializer<Byte> serializer = (EntityDataSerializer<Byte>) entry.serializer();
+                    filtered.add(new SynchedEntityData.DataValue<>(entry.id(), serializer, masked));
+                    continue;
+                }
+            } else if (shiftProtected && entry.value() instanceof Pose serverPose) {
+                boolean bothStandingOrCrouching =
+                        (localPose == Pose.STANDING || localPose == Pose.CROUCHING)
+                                && (serverPose == Pose.STANDING || serverPose == Pose.CROUCHING);
+                if (bothStandingOrCrouching && serverPose != localPose) {
+                    if (filtered == null) {
+                        filtered = new ArrayList<>(values.subList(0, i));
+                    }
+                    continue;
+                }
+            }
+            if (filtered != null) {
+                filtered.add(entry);
+            }
+        }
+        return filtered != null ? filtered : values;
+    }
+
+    /**
+     * 在客户端移除实体前检查是否为刚着陆并成功放置为静态方块的下落方块，若是则登记到网格等待队列无缝接力绘制。
+     * 严格校验目标坐标实际方块与下落方块同源（含混凝土粉末遇水固化情形），防止撞碎在火把或落水时产生鬼影方块。
+     */
+    public static void onClientEntityRemoving(ClientLevel level, Entity entity) {
+        if (!SoloSyncConfig.get().smoothFallingBlockLanding) {
+            return;
+        }
+        if (!(entity instanceof FallingBlockEntity falling)) {
+            return;
+        }
+        BlockState fallingState = falling.getBlockState();
+        if (fallingState == null || fallingState.getRenderShape() != RenderShape.MODEL) {
+            return;
+        }
+        BlockPos pos = falling.blockPosition();
+        BlockState worldState = level.getBlockState(pos);
+        if (!matchesLandedBlock(fallingState, worldState)) {
+            BlockPos below = pos.below();
+            BlockState belowState = level.getBlockState(below);
+            if (matchesLandedBlock(fallingState, belowState)) {
+                pos = below;
+                worldState = belowState;
+            } else {
+                return;
+            }
+        }
+        String dimId = level.dimension().identifier().toString();
+        FALLING_BLOCK_TRACKER.holdLandedBlock(dimId, pos.getX(), pos.getY(), pos.getZ(), worldState, Util.getMillis());
+    }
+
+    /**
+     * 捕获区块编译任务快照起点时的两阶段单调栅栏序号（零堆分配）。
+     */
+    public static long captureSectionCompileStartSeq() {
+        return FALLING_BLOCK_TRACKER.captureCompileStartSeq();
+    }
+
+    /**
+     * 当原版区块编译管线完成指定区块段网格上传后调用（兼容无起始序号调用方）。
+     */
+    public static void notifySectionUploaded(BlockPos sectionOrigin) {
+        notifySectionUploaded(sectionOrigin, FALLING_BLOCK_TRACKER.captureCompileStartSeq());
+    }
+
+    /**
+     * 两阶段区块段网格上传完成通知：仅释放着陆序号不晚于编译起始序号的挂起方块。
+     */
+    public static void notifySectionUploaded(BlockPos sectionOrigin, long compileStartSeq) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || sectionOrigin == null) {
+            return;
+        }
+        String dimId = mc.level.dimension().identifier().toString();
+        FALLING_BLOCK_TRACKER.markSectionUploaded(
+                dimId,
+                sectionOrigin.getX() >> 4,
+                sectionOrigin.getY() >> 4,
+                sectionOrigin.getZ() >> 4,
+                compileStartSeq
+        );
+    }
+
+    /**
+     * 客户端卸载整个区块列时立即清理该区块内残留的挂起下落方块补绘条目。
+     */
+    public static void onClientChunkUnloaded(ClientLevel level, int chunkX, int chunkZ) {
+        if (level == null || FALLING_BLOCK_TRACKER.getHeldCount() == 0) {
+            return;
+        }
+        String dimId = level.dimension().identifier().toString();
+        FALLING_BLOCK_TRACKER.releaseChunk(dimId, chunkX, chunkZ);
+    }
+
+    /**
+     * 获取当前挂起等待区块上传的下落方块数量（供 F3 遥测行读取）。
+     */
+    public static int getHeldFallingBlockCount() {
+        return FALLING_BLOCK_TRACKER.getHeldCount();
+    }
+
+    /**
+     * 在实体渲染节点提交阶段补绘仍在等待区块网格上传的着陆下落方块。
+     */
+    public static void submitHeldFallingBlocks(ClientLevel level, double camX, double camY, double camZ,
+                                               PoseStack poseStack, SubmitNodeCollector output) {
+        SoloSyncConfig cfg = SoloSyncConfig.get();
+        if (!cfg.smoothFallingBlockLanding || FALLING_BLOCK_TRACKER.getHeldCount() == 0) {
+            return;
+        }
+        String dimId = level.dimension().identifier().toString();
+        boolean sodiumLoaded = SoloSyncCommon.isModLoaded("sodium")
+                || SoloSyncCommon.isModLoaded("embeddium")
+                || SoloSyncCommon.isModLoaded("rubidium");
+        long maxHoldMs = sodiumLoaded
+                ? Math.min(cfg.fallingBlockMaxHoldMs, SODIUM_FALLING_BLOCK_HOLD_MS)
+                : cfg.fallingBlockMaxHoldMs;
+
+        List<FallingBlockHoldTracker.HeldBlock<BlockState>> active =
+                FALLING_BLOCK_TRACKER.collectActiveAndPrune(dimId, Util.getMillis(), maxHoldMs);
+        if (active.isEmpty()) {
+            return;
+        }
+
+        for (FallingBlockHoldTracker.HeldBlock<BlockState> held : active) {
+            BlockPos pos = new BlockPos(held.blockX, held.blockY, held.blockZ);
+            if (level.getBlockState(pos).getBlock() != held.blockState.getBlock()) {
+                FALLING_BLOCK_TRACKER.releasePosition(held.blockX, held.blockY, held.blockZ);
+                continue;
+            }
+            MovingBlockRenderState movingState = new MovingBlockRenderState();
+            movingState.randomSeedPos = pos;
+            movingState.blockPos = pos;
+            movingState.blockState = held.blockState;
+            movingState.biome = level.getBiome(pos);
+            movingState.cardinalLighting = level.cardinalLighting();
+            movingState.lightEngine = level.getLightEngine();
+
+            poseStack.pushPose();
+            try {
+                poseStack.translate(held.blockX - camX, held.blockY - camY, held.blockZ - camZ);
+                output.submitMovingBlock(poseStack, movingState, NO_OUTLINE_COLOR);
+            } finally {
+                poseStack.popPose();
+            }
+        }
+    }
+
+    private static boolean matchesLandedBlock(BlockState fallingState, BlockState worldState) {
+        if (worldState.getRenderShape() != RenderShape.MODEL) {
+            return false;
+        }
+        if (worldState.getBlock() == fallingState.getBlock()) {
+            return true;
+        }
+        // 兼容混凝土粉末入水固化为对应混凝土方块的原版着陆转化
+        return fallingState.getBlock() instanceof ConcretePowderBlock
+                && worldState.getBlock().getDescriptionId().endsWith("_concrete");
+    }
+}

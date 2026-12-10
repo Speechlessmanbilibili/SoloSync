@@ -1,5 +1,6 @@
 package io.github.speechlessmanbilibili.solosync.mixin;
 
+import io.github.speechlessmanbilibili.solosync.core.MobAnimationMath;
 import io.github.speechlessmanbilibili.solosync.core.SoloSyncConfig;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -10,11 +11,12 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * 1.21.1 经验球客户端平滑插值修复 Mixin（MC-278249）。
- * 配合服务端更高频的位置同步，在客户端为经验球提供平滑插值而非硬瞬移，同时对远距传送直接瞬移对齐并衰减本地漂移速度。
+ * 1.21.1 经验球客户端平滑插值（MC-278249）与熔岩弹跳双端确定性同步修复（MC-302022）Mixin。
+ * 配合服务端更高频的位置同步，在客户端为经验球提供平滑插值而非硬瞬移，同时将熔岩弹跳改为双端确定性随机器并置位 hasImpulse。
  */
 @Mixin(ExperienceOrb.class)
 public abstract class ExperienceOrbMixin extends Entity {
@@ -65,6 +67,26 @@ public abstract class ExperienceOrbMixin extends Entity {
         this.solosync$lerpY = y;
         this.solosync$lerpZ = z;
         this.solosync$lerpSteps = Math.max(1, Math.min(steps, MAX_ORB_LERP_STEPS));
+    }
+
+    @Redirect(
+            method = "tick",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/world/entity/ExperienceOrb;setDeltaMovement(DDD)V"
+            )
+    )
+    private void solosync$syncLavaBounceVelocity(ExperienceOrb self, double vx, double vy, double vz) {
+        if (!SoloSyncConfig.get().fixExperienceOrbLavaDesync) {
+            self.setDeltaMovement(vx, vy, vz);
+            return;
+        }
+        double[] synced = MobAnimationMath.computeSyncedLavaBounceVelocity(
+                self.getUUID().getLeastSignificantBits(),
+                self.level().getGameTime()
+        );
+        self.setDeltaMovement(synced[0], synced[1], synced[2]);
+        self.hasImpulse = true;
     }
 
     @Inject(method = "tick", at = @At("TAIL"))

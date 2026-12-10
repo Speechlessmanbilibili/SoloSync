@@ -28,6 +28,7 @@
     "BoatMixin",
     "AbstractArrowMixin",
     "ExperienceOrbMixin",
+    "ArmorStandMixin",
     "SquidMixin"
   ],
   "client": [

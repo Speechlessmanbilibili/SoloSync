@@ -97,10 +97,10 @@ public final class SoloSyncConfig {
     /** 是否修正恶魂火球从嘴部前方位置生成 */
     public boolean ghastFireballMouthSpawn = true;
 
-    /** 是否将恶魂与快乐恶魂飞行控制器的每隔 2～6 刻单次大脉冲均摊为每刻平滑推力，总冲量与均速保持不变（MC-185626，1.16.5 至 26.3） */
+    /** 是否将恶魂与快乐恶魂飞行控制器的每隔 2～6 刻单次大脉冲均摊为每刻平滑推力，总冲量与均速保持不变（MC-185626，1.16.5 及以上） */
     public boolean smoothGhastFlightAcceleration = true;
 
-    /** 是否为山羊冲撞低头动作补齐局部刻平滑插值（1.20.1 至 26.3） */
+    /** 是否为山羊冲撞低头动作补齐局部刻平滑插值（1.20.1 及以上） */
     public boolean smoothGoatRammingAnimation = true;
 
     /** 是否修复凋灵追击远距目标时左右频繁抖动偏航（MC-272049） */
@@ -118,7 +118,7 @@ public final class SoloSyncConfig {
     /** 调试选项：在 F3 调试屏幕左侧附加单行 SoloSync 同步状态、MSPT、相位误差、脱锁计数与 LOD 遥测信息 */
     public boolean showDebugSyncHud = false;
 
-    /** 是否修复近战击退冲量与位移同步跨刻错拍导致的 1～4 刻滞后（MC-297196，全版本生效） */
+    /** 是否修复近战击退冲量与位移同步跨刻错拍导致的 1～4 刻滞后（MC-297196，1.12.2 至 26.3） */
     public boolean fixKnockbackSyncDelay = true;
 
     /** 是否修复骑乘载具与坐骑时的水平视角滞后、划船转向抖动与第三人称头部锁死（MC-259512，适用于 1.12.2 至 26.1.2） */
@@ -127,7 +127,7 @@ public final class SoloSyncConfig {
     /** 是否热修 26.3 新分段步进插值器导致的实体移动停顿抽搐（MC-311974，26.3 专属） */
     public boolean fix263StepInterpolationStutter = true;
 
-    /** 是否修复 26.3 冻结状态下执行 /tick step 时实体与粒子插值失效并出现单帧回弹（MC-311292 与 MC-311328，26.3 专属） */
+    /** 是否修复 26.3 与 26.4 冻结状态下执行 /tick step 时实体与粒子插值失效并出现单帧回弹（MC-311292 与 MC-311328） */
     public boolean fix263TickStepInterpolation = true;
 
     /** 是否修复背包、创造栏与坐骑界面中 3D 实体预览锁定 20 FPS 的顿挫问题（MC-265935，全版本生效） */
@@ -181,8 +181,26 @@ public final class SoloSyncConfig {
     /** 是否修复骷髅等远程弓手生物在侧移攻击时绕过视线控制器导致的头部抽搐回正（MC-121706，全版本生效） */
     public boolean fixSkeletonStrafingLookJitter = true;
 
-    /** 是否修复 26.1.2 与 26.3 展示实体（Display）变换插值与位置补间失步及帧率相关进度回弹（MC-295859 与 MC-280245） */
+    /** 是否修复 26.1.2 至 26.4 展示实体（Display）变换插值与位置补间失步及帧率相关进度回弹（MC-295859 与 MC-280245） */
     public boolean fixDisplayEntityInterpolationSync = true;
+
+    /** 是否修复 1.12.2 至 26.3 经验球在熔岩上弹跳时双端各自调用随机速度导致的轨迹分叉与瞬移不同步（MC-302022，26.4 原生已修） */
+    public boolean fixExperienceOrbLavaDesync = true;
+
+    /** 是否修复 1.12.2 至 26.3 放置盔甲架时首刻身体朝向未对齐导致的瞬间闪转（MC-93533 与 MC-311195，26.4 原生已修） */
+    public boolean fixArmorStandSpawnRotation = true;
+
+    /** 是否修复 26.3 服务端延迟破坏方块误传起始刻而非已耗时长导致的提前秒破或进度停滞（MC-311994，26.3 专属） */
+    public boolean fix263DelayedBlockBreakSync = true;
+
+    /** 是否修复 26.3 与 26.4 创造模式下攻击实体后切换到生存模式残留 5 刻破坏延迟（MC-312035 与 MC-313885） */
+    public boolean fixCreativeAttackBreakDelay = true;
+
+    /** 是否修复 26.3 怪物扎堆且无法抵达玩家时因路径未变仍重置卡住检测导致的剧烈抖动与滑步（MC-311883，26.3 专属） */
+    public boolean fixCrowdPathStuckJitter = true;
+
+    /** 是否修复 26.3 幽灵方块脚下补同步早于移动执行（MC-311727）以及 26.1.2 与 26.3 物品展示框传送和改朝向视觉不同步（MC-311788 与 MC-299060） */
+    public boolean fixGhostBlockAndItemFrameSync = true;
 
     /**
      * 获取当前生效的全局配置实例。

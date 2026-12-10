@@ -1,4 +1,4 @@
 {
   "solosync.configuration.mobAnimation.tooltip": "生物身體與頭部平滑緩動轉向，以及地獄幽靈與凋零怪動畫最佳化。",
-  "solosync.configuration.vanillaFixes.tooltip": "針對擊退延遲、26.3 分段步進插值抽搐、輕點輸入彈跳、物品欄 3D 預覽與豬布獸、界伏蚌動畫的原版問題修復。"
+  "solosync.configuration.vanillaFixes.tooltip": "針對擊退延遲、26.3分段步進插值抽搐、輕點輸入彈跳、物品欄3D預覽與豬布獸、界伏蚌動畫的原版問題修復。"
 }

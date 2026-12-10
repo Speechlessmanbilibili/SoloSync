@@ -940,4 +940,41 @@ class SoloSyncCoreTest {
         assertEquals(1.0f, MobAnimationMath.computeDisplayExactTickBoundaryProgress(110L, 100L, 10), 1e-6f);
         assertEquals(1.0f, MobAnimationMath.computeDisplayExactTickBoundaryProgress(150L, 100L, 10), 1e-6f);
     }
+
+    @Test
+    void mc264BackportsAndVersionMasksAreAccurate() {
+        SoloSyncConfig defaults = new SoloSyncConfig();
+        assertTrue(defaults.fixExperienceOrbLavaDesync);
+        assertTrue(defaults.fixArmorStandSpawnRotation);
+        assertTrue(defaults.fix263DelayedBlockBreakSync);
+        assertTrue(defaults.fixCreativeAttackBreakDelay);
+        assertTrue(defaults.fixCrowdPathStuckJitter);
+        assertTrue(defaults.fixGhostBlockAndItemFrameSync);
+
+        // 经验球熔岩确定性弹跳：同 UUID 同刻在客户端与服务端产出严格一致的速度，且水平分量落在 [-0.2, 0.2]、垂直恒为 0.2
+        double[] clientVel = MobAnimationMath.computeSyncedLavaBounceVelocity(0x123456789ABCDEF0L, 4096L);
+        double[] serverVel = MobAnimationMath.computeSyncedLavaBounceVelocity(0x123456789ABCDEF0L, 4096L);
+        assertArrayEquals(serverVel, clientVel, 0.0);
+        assertEquals(0.2, clientVel[1], 1e-9);
+        assertTrue(clientVel[0] >= -0.2 && clientVel[0] <= 0.2);
+        assertTrue(clientVel[2] >= -0.2 && clientVel[2] <= 0.2);
+
+        // 校验 26.4 版本掩码：原生已修项自动排除，26.4 仍存在的项自动保留
+        Set<String> keys264 = new HashSet<>();
+        for (SoloSyncConfigSchema.OptionSpec<?> spec : SoloSyncConfigSchema.optionsForVersion(SoloSyncConfigSchema.MC_26_4)) {
+            keys264.add(spec.key);
+        }
+        assertFalse(keys264.contains("deferEntitySyncAfterTick"));
+        assertFalse(keys264.contains("fixKnockbackSyncDelay"));
+        assertFalse(keys264.contains("fix263StepInterpolationStutter"));
+        assertFalse(keys264.contains("fixExperienceOrbLavaDesync"));
+        assertFalse(keys264.contains("fixArmorStandSpawnRotation"));
+        assertFalse(keys264.contains("fix263DelayedBlockBreakSync"));
+        assertFalse(keys264.contains("fixCrowdPathStuckJitter"));
+        assertFalse(keys264.contains("fixGhostBlockAndItemFrameSync"));
+        assertTrue(keys264.contains("fix263TickStepInterpolation"));
+        assertTrue(keys264.contains("fixCreativeAttackBreakDelay"));
+        assertTrue(keys264.contains("fixDisplayEntityInterpolationSync"));
+        assertTrue(keys264.contains("tickLockstep"));
+    }
 }

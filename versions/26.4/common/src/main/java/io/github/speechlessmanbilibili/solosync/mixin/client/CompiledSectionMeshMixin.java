@@ -1,0 +1,26 @@
+package io.github.speechlessmanbilibili.solosync.mixin.client;
+
+import io.github.speechlessmanbilibili.solosync.access.CompileStartSeqAccessor;
+import net.minecraft.client.renderer.chunk.CompiledSectionMesh;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
+
+/**
+ * 26.4 已编译区块段网格两阶段栅栏序号持有 Mixin。
+ */
+@Mixin(CompiledSectionMesh.class)
+public abstract class CompiledSectionMeshMixin implements CompileStartSeqAccessor {
+
+    @Unique
+    private volatile long solosync$compileStartSeq = 0L;
+
+    @Override
+    public long solosync$getCompileStartSeq() {
+        return this.solosync$compileStartSeq;
+    }
+
+    @Override
+    public void solosync$setCompileStartSeq(long seq) {
+        this.solosync$compileStartSeq = seq;
+    }
+}

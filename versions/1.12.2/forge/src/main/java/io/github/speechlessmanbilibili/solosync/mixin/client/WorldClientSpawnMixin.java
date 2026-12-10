@@ -5,6 +5,7 @@ import io.github.speechlessmanbilibili.solosync.core.SoloSyncConfig;
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.item.EntityArmorStand;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -18,7 +19,19 @@ public abstract class WorldClientSpawnMixin {
 
     @Inject(method = "addEntityToWorld", at = @At("HEAD"))
     private void solosync$alignSpawnOldState(int entityID, Entity entityToSpawn, CallbackInfo ci) {
-        if (!SoloSyncConfig.get().fixEntitySpawnPhase || entityToSpawn == null) {
+        if (entityToSpawn == null) {
+            return;
+        }
+        SoloSyncConfig cfg = SoloSyncConfig.get();
+        if (cfg.fixArmorStandSpawnRotation && entityToSpawn instanceof EntityArmorStand) {
+            EntityArmorStand armorStand = (EntityArmorStand) entityToSpawn;
+            float standYaw = armorStand.rotationYaw;
+            armorStand.renderYawOffset = standYaw;
+            armorStand.prevRenderYawOffset = standYaw;
+            armorStand.rotationYawHead = standYaw;
+            armorStand.prevRotationYawHead = standYaw;
+        }
+        if (!cfg.fixEntitySpawnPhase) {
             return;
         }
         entityToSpawn.prevPosX = entityToSpawn.posX;

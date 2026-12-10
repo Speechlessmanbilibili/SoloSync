@@ -3,10 +3,10 @@ plugins {
 }
 
 group = 'io.github.speechlessmanbilibili.solosync'
-version = '1.2.0'
+version = '1.3.0'
 
 java {
-    // 核心模块固定输出 Java 8 字节码，便于 1.12.2、1.16.5、1.20.1、1.21.1、26.1.2 与 26.3 全版本共享
+    // 核心模块固定输出 Java 8 字节码，便于 1.12.2、1.16.5、1.20.1、1.21.1、26.1.2、26.3 与 26.4 全版本共享
     sourceCompatibility = JavaVersion.VERSION_1_8
     targetCompatibility = JavaVersion.VERSION_1_8
     withSourcesJar()
@@ -60,6 +60,7 @@ def langTargets = [
         '1.21.1': [dir: new File(repoRootDir, 'versions/1.21.1/common/src/main/resources/assets/solosync/lang'), format: 'json'],
         '26.1.2': [dir: new File(repoRootDir, 'versions/26.1.2/common/src/main/resources/assets/solosync/lang'), format: 'json'],
         '26.3'  : [dir: new File(repoRootDir, 'versions/26.3/common/src/main/resources/assets/solosync/lang'), format: 'json'],
+        '26.4'  : [dir: new File(repoRootDir, 'versions/26.4/common/src/main/resources/assets/solosync/lang'), format: 'json'],
 ]
 
 def escapeJsonString = { String value ->
@@ -125,7 +126,7 @@ def loadMergedLangEntries = { String version, String locale ->
 
 tasks.register('syncLang') {
     group = 'solosync'
-    description = '从 i18n/ 单一源头重新生成全部六个版本的四语语言文件（UTF-8 + LF）'
+    description = '从 i18n/ 单一源头重新生成全部七个版本的四语语言文件（UTF-8 + LF）'
     doLast {
         int written = 0
         langTargets.each { version, spec ->
@@ -144,7 +145,7 @@ tasks.register('syncLang') {
 
 tasks.register('checkLang') {
     group = 'verification'
-    description = '校验 i18n/ 基础词条完整性以及六个版本共 24 份语言文件无漂移'
+    description = '校验 i18n/ 基础词条完整性以及七个版本共 28 份语言文件无漂移'
     doLast {
         def slurper = new groovy.json.JsonSlurper()
         Set<String> refKeys = null
@@ -189,7 +190,7 @@ tasks.register('checkLang') {
         if (!mismatches.isEmpty()) {
             throw new GradleException("四语语言文件漂移校验失败:\n - " + mismatches.join('\n - '))
         }
-        logger.lifecycle("[SoloSync] 四语语言源头与 24 份目标文件全部校验一致（共 ${refKeys.size()} 项词条）。")
+        logger.lifecycle("[SoloSync] 四语语言源头与 28 份目标文件全部校验一致（共 ${refKeys.size()} 项词条）。")
     }
 }
 

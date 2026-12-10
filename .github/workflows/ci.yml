@@ -77,6 +77,11 @@ jobs:
             needs_java8: false
             tasks: ':fabric:build :neoforge:build'
             expected_jars: 2
+          - mc: '26.4'
+            java: '25'
+            needs_java8: false
+            tasks: ':fabric:build :neoforge:build'
+            expected_jars: 2
 
     steps:
       - name: Checkout repository

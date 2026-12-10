@@ -1,7 +1,7 @@
 {
-  "solosync.configuration.tickLockstep.tooltip": "在纯单人内置服务端稳定运行时，使服务端与客户端按 1 比 1 交替推进并同步对齐客户端计时器相位，消除拍频抖动，开启局域网时自动停用。",
-  "solosync.configuration.interpolateSlimeSquish.tooltip": "修复史莱姆 prevSquishFactor 赋值顺序倒置导致的挤压动画未插值问题。",
-  "solosync.configuration.fixRidingCameraLagAndBoatJitter.tooltip": "消除乘船时的转向抖动与玩家第三人称头部朝向僵直（MC-122731 与 MC-258579）。",
+  "solosync.configuration.tickLockstep.tooltip": "在纯单人内置服务端稳定运行时，使服务端与客户端按1比1交替推进并同步对齐客户端计时器相位，消除拍频抖动，开启局域网时自动停用。",
+  "solosync.configuration.interpolateSlimeSquish.tooltip": "修复史莱姆prevSquishFactor赋值顺序倒置导致的挤压动画未插值问题。",
+  "solosync.configuration.fixRidingCameraLagAndBoatJitter.tooltip": "消除乘船时的转向抖动与玩家第三人称头部朝向僵直（MC-122731与MC-258579）。",
   "solosync.configuration.smoothHoglinAndShulkerAnimations": "潜影贝动画插值",
   "solosync.configuration.smoothHoglinAndShulkerAnimations.tooltip": "为潜影贝头部旋转补齐帧间平滑插值（MC-201952）。",
   "solosync.configuration.smoothSquidMovement.tooltip": "修复客户端鱿鱼缺失速度向量导致的游动顿挫（MC-225422）。"

@@ -10,7 +10,7 @@ import java.util.function.Function;
 /**
  * SoloSync 声明式配置元数据目录。
  *
- * <p>作为跨 6 个 Minecraft 版本与全部加载器配置界面（原生兜底页、YACL、Cloth Config、Forge 与 NeoForge）的唯一配置定义源，
+ * <p>作为跨 7 个 Minecraft 版本与全部加载器配置界面（原生兜底页、YACL、Cloth Config、Forge 与 NeoForge）的唯一配置定义源，
  * 统一维护每个配置项的分组、适用版本位掩码、默认值、数值范围、步长、循环按钮预设及读写访问器，
  * 同时直接驱动 {@link SoloSyncConfig#copy()} 与 {@link SoloSyncConfig#sanitize()}，从结构上杜绝配置项遗漏或范围漂移。
  */
@@ -34,14 +34,23 @@ public final class SoloSyncConfigSchema {
     /** Minecraft 26.3 版本位掩码 */
     public static final int MC_26_3 = 1 << 5;
 
-    /** 全部 6 个支持版本合集 */
-    public static final int ALL_VERSIONS = MC_1_12_2 | MC_1_16_5 | MC_1_20_1 | MC_1_21_1 | MC_26_1_2 | MC_26_3;
+    /** Minecraft 26.4 版本位掩码 */
+    public static final int MC_26_4 = 1 << 6;
 
-    /** 1.16.5 至 26.3 版本合集 */
-    public static final int MC_1_16_5_PLUS = MC_1_16_5 | MC_1_20_1 | MC_1_21_1 | MC_26_1_2 | MC_26_3;
+    /** 全部 7 个支持版本合集 */
+    public static final int ALL_VERSIONS = MC_1_12_2 | MC_1_16_5 | MC_1_20_1 | MC_1_21_1 | MC_26_1_2 | MC_26_3 | MC_26_4;
 
-    /** 1.20.1 至 26.3 版本合集 */
-    public static final int MC_1_20_1_PLUS = MC_1_20_1 | MC_1_21_1 | MC_26_1_2 | MC_26_3;
+    /** 1.12.2 至 26.3 版本合集（26.4 原生已修的跨版本条目使用） */
+    public static final int MC_1_12_2_TO_26_3 = MC_1_12_2 | MC_1_16_5 | MC_1_20_1 | MC_1_21_1 | MC_26_1_2 | MC_26_3;
+
+    /** 1.16.5 至 26.3 版本合集（26.4 原生已内置服务端刻后实体追踪推送） */
+    public static final int MC_1_16_5_TO_26_3 = MC_1_16_5 | MC_1_20_1 | MC_1_21_1 | MC_26_1_2 | MC_26_3;
+
+    /** 1.16.5 至 26.4 版本合集 */
+    public static final int MC_1_16_5_PLUS = MC_1_16_5 | MC_1_20_1 | MC_1_21_1 | MC_26_1_2 | MC_26_3 | MC_26_4;
+
+    /** 1.20.1 至 26.4 版本合集 */
+    public static final int MC_1_20_1_PLUS = MC_1_20_1 | MC_1_21_1 | MC_26_1_2 | MC_26_3 | MC_26_4;
 
     /** 1.12.2 至 26.1.2 版本合集 */
     public static final int MC_1_12_2_TO_26_1_2 = MC_1_12_2 | MC_1_16_5 | MC_1_20_1 | MC_1_21_1 | MC_26_1_2;
@@ -56,7 +65,13 @@ public final class SoloSyncConfigSchema {
     public static final int MC_1_16_5_AND_1_20_1 = MC_1_16_5 | MC_1_20_1;
 
     /** 26.1.2 与 26.3 版本合集 */
-    public static final int MC_26_X = MC_26_1_2 | MC_26_3;
+    public static final int MC_26_1_2_AND_26_3 = MC_26_1_2 | MC_26_3;
+
+    /** 26.3 与 26.4 版本合集 */
+    public static final int MC_26_3_PLUS = MC_26_3 | MC_26_4;
+
+    /** 26.1.2 至 26.4 全 26.x 版本合集 */
+    public static final int MC_26_X = MC_26_1_2 | MC_26_3 | MC_26_4;
 
     /** 配置分组定义，顺序同时决定配置页与配置文件中的展示顺序 */
     public enum Category {
@@ -283,7 +298,7 @@ public final class SoloSyncConfigSchema {
                 SoloSyncConstants.MAX_ENTITY_SYNC_LOD_DENSITY_BUDGET, 10L,
                 Arrays.asList(20L, 40L, 60L, 80L, 100L, 150L, 200L, 300L, 500L), DisplayFormat.PLAIN,
                 c -> c.entitySyncLodDensityBudget, (c, v) -> c.entitySyncLodDensityBudget = v));
-        list.add(new BoolOption("deferEntitySyncAfterTick", Category.SYNC, MC_1_16_5_PLUS, true,
+        list.add(new BoolOption("deferEntitySyncAfterTick", Category.SYNC, MC_1_16_5_TO_26_3, true,
                 c -> c.deferEntitySyncAfterTick, (c, v) -> c.deferEntitySyncAfterTick = v));
         list.add(new BoolOption("zeroTickEntitySync", Category.SYNC, ALL_VERSIONS, true,
                 c -> c.zeroTickEntitySync, (c, v) -> c.zeroTickEntitySync = v));
@@ -339,13 +354,13 @@ public final class SoloSyncConfigSchema {
                 c -> c.interpolateSlimeSquish, (c, v) -> c.interpolateSlimeSquish = v));
 
         // === vanillaFixes 分组 ===
-        list.add(new BoolOption("fixKnockbackSyncDelay", Category.VANILLA_FIXES, ALL_VERSIONS, true,
+        list.add(new BoolOption("fixKnockbackSyncDelay", Category.VANILLA_FIXES, MC_1_12_2_TO_26_3, true,
                 c -> c.fixKnockbackSyncDelay, (c, v) -> c.fixKnockbackSyncDelay = v));
         list.add(new BoolOption("fixRidingCameraLagAndBoatJitter", Category.VANILLA_FIXES, MC_1_12_2_TO_26_1_2, true,
                 c -> c.fixRidingCameraLagAndBoatJitter, (c, v) -> c.fixRidingCameraLagAndBoatJitter = v));
         list.add(new BoolOption("fix263StepInterpolationStutter", Category.VANILLA_FIXES, MC_26_3, true,
                 c -> c.fix263StepInterpolationStutter, (c, v) -> c.fix263StepInterpolationStutter = v));
-        list.add(new BoolOption("fix263TickStepInterpolation", Category.VANILLA_FIXES, MC_26_3, true,
+        list.add(new BoolOption("fix263TickStepInterpolation", Category.VANILLA_FIXES, MC_26_3_PLUS, true,
                 c -> c.fix263TickStepInterpolation, (c, v) -> c.fix263TickStepInterpolation = v));
         list.add(new BoolOption("smoothInventoryEntityPreview", Category.VANILLA_FIXES, ALL_VERSIONS, true,
                 c -> c.smoothInventoryEntityPreview, (c, v) -> c.smoothInventoryEntityPreview = v));
@@ -387,6 +402,18 @@ public final class SoloSyncConfigSchema {
                 c -> c.fixSkeletonStrafingLookJitter, (c, v) -> c.fixSkeletonStrafingLookJitter = v));
         list.add(new BoolOption("fixDisplayEntityInterpolationSync", Category.VANILLA_FIXES, MC_26_X, true,
                 c -> c.fixDisplayEntityInterpolationSync, (c, v) -> c.fixDisplayEntityInterpolationSync = v));
+        list.add(new BoolOption("fixExperienceOrbLavaDesync", Category.VANILLA_FIXES, MC_1_12_2_TO_26_3, true,
+                c -> c.fixExperienceOrbLavaDesync, (c, v) -> c.fixExperienceOrbLavaDesync = v));
+        list.add(new BoolOption("fixArmorStandSpawnRotation", Category.VANILLA_FIXES, MC_1_12_2_TO_26_3, true,
+                c -> c.fixArmorStandSpawnRotation, (c, v) -> c.fixArmorStandSpawnRotation = v));
+        list.add(new BoolOption("fix263DelayedBlockBreakSync", Category.VANILLA_FIXES, MC_26_3, true,
+                c -> c.fix263DelayedBlockBreakSync, (c, v) -> c.fix263DelayedBlockBreakSync = v));
+        list.add(new BoolOption("fixCreativeAttackBreakDelay", Category.VANILLA_FIXES, MC_26_3_PLUS, true,
+                c -> c.fixCreativeAttackBreakDelay, (c, v) -> c.fixCreativeAttackBreakDelay = v));
+        list.add(new BoolOption("fixCrowdPathStuckJitter", Category.VANILLA_FIXES, MC_26_3, true,
+                c -> c.fixCrowdPathStuckJitter, (c, v) -> c.fixCrowdPathStuckJitter = v));
+        list.add(new BoolOption("fixGhostBlockAndItemFrameSync", Category.VANILLA_FIXES, MC_26_1_2_AND_26_3, true,
+                c -> c.fixGhostBlockAndItemFrameSync, (c, v) -> c.fixGhostBlockAndItemFrameSync = v));
 
         // === debug 分组 ===
         list.add(new BoolOption("renderServerHitboxes", Category.DEBUG, ALL_VERSIONS, false,

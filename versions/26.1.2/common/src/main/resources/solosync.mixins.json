@@ -22,7 +22,10 @@
     "RangedBowAttackGoalMixin",
     "WitherBossMixin",
     "AbstractBoatMixin",
-    "AbstractArrowMixin"
+    "AbstractArrowMixin",
+    "ExperienceOrbMixin",
+    "ArmorStandMixin",
+    "ItemFrameMixin"
   ],
   "client": [
     "client.IntegratedServerMixin",

@@ -332,7 +332,7 @@ public final class MobAnimationMath {
     /** 成年山羊冲撞最大低头俯角（单位为度，原版为 30 度） */
     public static final float GOAT_RAMMING_MAX_DEGREES = 30.0f;
 
-    /** 26.1.2 与 26.3 幼年山羊冲撞最大低头俯角（单位为度，原版为 52.5 度） */
+    /** 26.x 幼年山羊冲撞最大低头俯角（单位为度，原版为 52.5 度） */
     public static final float GOAT_RAMMING_BABY_MAX_DEGREES = 52.5f;
 
     /**
@@ -411,5 +411,21 @@ public final class MobAnimationMath {
             return 1.0f;
         }
         return (float) elapsed / (float) durationTicks;
+    }
+
+    /**
+     * 计算经验球在熔岩上弹跳时的双端确定性速度分量 [vx, vy, vz]（MC-302022）。
+     * 与 Minecraft 26.4 原生修法一致，使用 {@code uuidLeastBits ^ gameTime} 为独立随机器播种，
+     * 确保客户端与服务端算出完全相同的弹跳向量，杜绝双端轨迹分叉与瞬移跳回。
+     *
+     * @param uuidLeastBits 经验球实体 UUID 的低 64 位
+     * @param gameTime      当前世界总刻数（Level.getGameTime()）
+     * @return [vx, vy, vz] 速度分量数组，其中 vy 恒为 0.2
+     */
+    public static double[] computeSyncedLavaBounceVelocity(long uuidLeastBits, long gameTime) {
+        java.util.Random syncedRandom = new java.util.Random(uuidLeastBits ^ gameTime);
+        float vx = (syncedRandom.nextFloat() - syncedRandom.nextFloat()) * 0.2f;
+        float vz = (syncedRandom.nextFloat() - syncedRandom.nextFloat()) * 0.2f;
+        return new double[]{vx, 0.2, vz};
     }
 }

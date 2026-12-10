@@ -1,0 +1,44 @@
+package io.github.speechlessmanbilibili.solosync.mixin;
+
+import io.github.speechlessmanbilibili.solosync.core.MobAnimationMath;
+import io.github.speechlessmanbilibili.solosync.core.SoloSyncConfig;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ExperienceOrb;
+import net.minecraft.world.level.Level;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Redirect;
+
+/**
+ * 26.1.2 经验球熔岩弹跳双端确定性同步修复 Mixin（MC-302022）。
+ * 原版客户端与服务端各自使用非确定性随机源生成熔岩弹跳速度，导致双端轨迹分叉并在同步时瞬移。
+ * 改用与 26.4 一致的实体 UUID 与世界刻数合种随机器计算速度，并置位 needsSync 及时回传。
+ */
+@Mixin(ExperienceOrb.class)
+public abstract class ExperienceOrbMixin extends Entity {
+
+    protected ExperienceOrbMixin(EntityType<?> type, Level level) {
+        super(type, level);
+    }
+
+    @Redirect(
+            method = "tick",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/world/entity/ExperienceOrb;setDeltaMovement(DDD)V"
+            )
+    )
+    private void solosync$syncLavaBounceVelocity(ExperienceOrb self, double vx, double vy, double vz) {
+        if (!SoloSyncConfig.get().fixExperienceOrbLavaDesync) {
+            self.setDeltaMovement(vx, vy, vz);
+            return;
+        }
+        double[] synced = MobAnimationMath.computeSyncedLavaBounceVelocity(
+                self.getUUID().getLeastSignificantBits(),
+                self.level().getGameTime()
+        );
+        self.setDeltaMovement(synced[0], synced[1], synced[2]);
+        self.needsSync = true;
+    }
+}

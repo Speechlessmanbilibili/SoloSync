@@ -109,6 +109,11 @@ jobs:
             needs_java8: false
             tasks: ':fabric:build :neoforge:build'
             expected_jars: 2
+          - mc: '26.4'
+            java: '25'
+            needs_java8: false
+            tasks: ':fabric:build :neoforge:build'
+            expected_jars: 2
 
     steps:
       - name: Checkout repository
@@ -193,8 +198,8 @@ jobs:
         run: |
           cd release-assets
           COUNT=$(find . -maxdepth 1 -name '*.jar' | wc -l)
-          if [ "$COUNT" -ne 11 ]; then
-            echo "Expected 11 release JARs in total, found $COUNT" >&2
+          if [ "$COUNT" -ne 13 ]; then
+            echo "Expected 13 release JARs in total, found $COUNT" >&2
             ls -la
             exit 1
           fi

@@ -1,4 +1,4 @@
 {
   "solosync.configuration.mobAnimation.tooltip": "生物身体与头部平滑缓动转向，以及恶魂与凋灵动画优化。",
-  "solosync.configuration.vanillaFixes.tooltip": "针对击退延迟、26.3 分段步进插值抽搐、轻点输入弹跳、物品栏 3D 预览与疣猪兽、潜影贝动画的原版问题修复。"
+  "solosync.configuration.vanillaFixes.tooltip": "针对击退延迟、26.3分段步进插值抽搐、轻点输入弹跳、物品栏3D预览与疣猪兽、潜影贝动画的原版问题修复。"
 }

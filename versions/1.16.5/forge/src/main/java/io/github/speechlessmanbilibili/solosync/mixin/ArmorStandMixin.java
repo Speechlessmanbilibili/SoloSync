@@ -1,0 +1,49 @@
+package io.github.speechlessmanbilibili.solosync.mixin;
+
+import io.github.speechlessmanbilibili.solosync.core.SoloSyncConfig;
+import net.minecraft.entity.EntityType;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.item.ArmorStandEntity;
+import net.minecraft.world.World;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+/**
+ * 1.16.5 Forge 盔甲架放置首刻朝向同步修复 Mixin（MC-93533 与 MC-311195）。
+ * 原版 ArmorStandEntity.setYBodyRot 与 setYHeadRot 漏写当前值 yBodyRot 且误覆写 yRotO。
+ * 此处复刻 26.4 snapToYRot 逻辑同步写入身体与头部朝向并取消原版误写。
+ */
+@Mixin(ArmorStandEntity.class)
+public abstract class ArmorStandMixin extends LivingEntity {
+
+    protected ArmorStandMixin(EntityType<? extends LivingEntity> type, World level) {
+        super(type, level);
+    }
+
+    @Unique
+    private void solosync$snapToYRot(float yRot) {
+        this.yBodyRot = yRot;
+        this.yBodyRotO = yRot;
+        this.yHeadRot = yRot;
+        this.yHeadRotO = yRot;
+    }
+
+    @Inject(method = "setYBodyRot", at = @At("HEAD"), cancellable = true)
+    private void solosync$syncBodyRotOnSetBody(float yBodyRot, CallbackInfo ci) {
+        if (SoloSyncConfig.get().fixArmorStandSpawnRotation) {
+            this.solosync$snapToYRot(yBodyRot);
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "setYHeadRot", at = @At("HEAD"), cancellable = true)
+    private void solosync$syncBodyRotOnSetHead(float yHeadRot, CallbackInfo ci) {
+        if (SoloSyncConfig.get().fixArmorStandSpawnRotation) {
+            this.solosync$snapToYRot(yHeadRot);
+            ci.cancel();
+        }
+    }
+}

@@ -19,6 +19,8 @@
     "EntityWitherMixin",
     "EntitySlimeMixin",
     "EntityArrowMixin",
+    "EntityXPOrbMixin",
+    "EntityArmorStandMixin",
     "EntitySquidMixin"
   ],
   "client": [

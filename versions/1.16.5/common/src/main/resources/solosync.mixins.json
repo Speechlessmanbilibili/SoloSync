@@ -27,6 +27,8 @@
     "AbstractMinecartMixin",
     "BoatMixin",
     "AbstractArrowMixin",
+    "ExperienceOrbMixin",
+    "ArmorStandMixin",
     "SquidMixin"
   ],
   "client": [

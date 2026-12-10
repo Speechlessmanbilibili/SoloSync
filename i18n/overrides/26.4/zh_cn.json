@@ -1,0 +1,4 @@
+{
+  "solosync.configuration.mobAnimation.tooltip": "生物身体与头部平滑缓动转向，以及恶魂与凋灵动画优化。",
+  "solosync.configuration.vanillaFixes.tooltip": "针对26.4冻结步进回弹、创造打怪切生存破坏延迟、轻点输入弹跳、物品栏3D预览、展示实体插值与疣猪兽、潜影贝动画的原版问题修复。"
+}

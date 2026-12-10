@@ -1,0 +1,4 @@
+{
+  "solosync.configuration.mobAnimation.tooltip": "生物身體與頭部平滑緩動轉向，以及地獄幽靈與凋零怪動畫最佳化。",
+  "solosync.configuration.vanillaFixes.tooltip": "針對26.4凍結步進回彈、創造攻擊切生存破壞延遲、輕點輸入彈跳、物品欄3D預覽、展示實體插值與豬布獸、界伏蚌動畫的原版問題修復。"
+}
