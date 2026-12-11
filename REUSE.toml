@@ -1,0 +1,23 @@
+version = 1
+
+# 默认规则：仓库内所有第一方源代码、本地化词条、配置、文档与 CI 工作流均采用纯正标准 MIT 协议
+[[annotations]]
+path = "**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Speechlessmanbilibili"
+SPDX-License-Identifier = "MIT"
+
+# 上游 Gradle Wrapper 归属 Gradle Inc.，采用 Apache-2.0；使用 closest 保留 gradlew/gradlew.bat 原生版权头，
+# 并为无文件头的 gradle-wrapper.jar 与 gradle-wrapper.properties 提供完整归属兜底
+[[annotations]]
+path = ["**/gradlew", "**/gradlew.bat", "**/gradle/wrapper/**"]
+precedence = "closest"
+SPDX-FileCopyrightText = "Gradle Inc."
+SPDX-License-Identifier = "Apache-2.0"
+
+# SoloSync 官方品牌图标保留全部权利，明确排除在 MIT 代码许可之外，防止修改版冒用官方图标
+[[annotations]]
+path = ["docs/icon.png", "versions/**/assets/solosync/icon.png"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Speechlessmanbilibili"
+SPDX-License-Identifier = "LicenseRef-SoloSync-Branding"

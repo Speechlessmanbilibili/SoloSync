@@ -195,7 +195,7 @@ gh attestation verify solosync-<mc>-<ver>-<loader>.jar --repo Speechlessmanbilib
 
 更多校验方式与假冒分发反馈渠道见 [SECURITY.md](SECURITY.md)。
 
-## 开源许可与品牌声明
+## 开源许可与权属边界
 
-- 本项目源代码以标准 [MIT License](LICENSE) 协议开源。
-- 名称 **SoloSync** 与官方图标仅用于标识本仓库官方发布版本；修改后的二次分发或派生分支请更换名称与图标（或明确标注为非官方修改版），详见 [TRADEMARKS.md](TRADEMARKS.md)。
+- 本项目源代码、本地化词条与文档严格以标准 [MIT License](LICENSE)（`MIT`）开源，不对代码使用与二次开发附加任何额外限制。
+- 官方图标美术资产（`docs/icon.png` 与 `versions/**/assets/solosync/icon.png`）明确排除在 MIT 授权范围之外并保留全部权利，用于防止修改版冒充官方；仓库内所有文件的精细权属与许可（含上游 Apache-2.0 协议的 Gradle Wrapper）均声明于 [REUSE.toml](REUSE.toml) 与 `LICENSES/`，防冒充与来源区分说明见 [TRADEMARKS.md](TRADEMARKS.md)。

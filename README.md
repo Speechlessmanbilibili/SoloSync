@@ -197,5 +197,5 @@ See [SECURITY.md](SECURITY.md) for verification details and reporting impersonat
 
 ## License & Branding
 
-- Source code is licensed under the standard [MIT License](LICENSE).
-- The **SoloSync** name and official icon identify official releases from this repository; modified forks must use distinct branding or clearly indicate unofficial derivation. See [TRADEMARKS.md](TRADEMARKS.md) for details.
+- Source code, localizations, and documentation are licensed strictly under the standard [MIT License](LICENSE) (`MIT`) with no extra code restrictions.
+- Official icon artwork (`docs/icon.png` and `versions/**/assets/solosync/icon.png`) is excluded from MIT and remains All Rights Reserved to prevent impersonation; file-level copyright and license boundaries (including upstream Apache-2.0 Gradle Wrapper files) are declared in [REUSE.toml](REUSE.toml) and `LICENSES/`. See [TRADEMARKS.md](TRADEMARKS.md) for branding and anti-impersonation guidelines.

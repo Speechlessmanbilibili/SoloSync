@@ -1,0 +1,17 @@
+SoloSync Official Branding Assets — All Rights Reserved
+
+Copyright (C) 2026 Speechlessmanbilibili
+
+The official SoloSync icon artwork files covered by this reference
+(docs/icon.png and versions/**/assets/solosync/icon.png) are NOT licensed
+under the MIT License and are reserved under All Rights Reserved.
+
+Permitted uses without separate written permission:
+1. Redistributing unmodified official SoloSync release JARs in modpacks,
+   launchers, or mirrors where the original icon remains embedded intact.
+2. Referencing or displaying the official icon alongside accurate attribution
+   to identify official SoloSync releases from Speechlessmanbilibili/SoloSync.
+
+You may NOT reuse the official icon artwork to brand modified forks,
+unofficial builds, or third-party projects in a way that implies official
+origin or endorsement. See TRADEMARKS.md for details.
