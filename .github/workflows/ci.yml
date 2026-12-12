@@ -17,6 +17,16 @@ permissions:
   contents: read
 
 jobs:
+  reuse-compliance:
+    name: REUSE 3.3 License Compliance
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Run REUSE compliance lint
+        uses: fsfe/reuse-action@v6
+
   core-check:
     name: Core Tests & i18n Check
     runs-on: ubuntu-latest
@@ -120,10 +130,49 @@ jobs:
         run: |
           mkdir -p dist-ci
           shopt -s nullglob
+          verify_jar() {
+            local jar="$1"
+            local listing
+            listing=$(jar tf "$jar")
+            local meta=""
+            case "$jar" in
+              *-fabric.jar) meta="fabric.mod.json" ;;
+              *-neoforge.jar) meta="META-INF/neoforge.mods.toml" ;;
+              *solosync-1.12.2-*-forge.jar) meta="mcmod.info" ;;
+              *-forge.jar) meta="META-INF/mods.toml" ;;
+              *) echo "Unexpected JAR filename: ${jar}" >&2; exit 1 ;;
+            esac
+            for required in \
+              "LICENSE_solosync" \
+              "META-INF/LICENSE" \
+              "META-INF/LICENSE-ASSETS.txt" \
+              "META-INF/TRADEMARKS.md" \
+              "assets/solosync/icon.png" \
+              "solosync.mixins.json" \
+              "io/github/speechlessmanbilibili/solosync/core/SoloSyncConstants.class" \
+              "$meta"; do
+              if ! printf '%s\n' "$listing" | grep -Fx "$required" >/dev/null; then
+                echo "Missing ${required} in ${jar}" >&2
+                exit 1
+              fi
+            done
+            local manifest
+            manifest=$(unzip -p "$jar" META-INF/MANIFEST.MF | tr -d '\r')
+            for header in \
+              "Implementation-Title: SoloSync" \
+              "Implementation-Vendor: Speechlessmanbilibili" \
+              "License: MIT"; do
+              if ! printf '%s\n' "$manifest" | grep -Fx "$header" >/dev/null; then
+                echo "Missing MANIFEST header '${header}' in ${jar}" >&2
+                exit 1
+              fi
+            done
+          }
           for jar in versions/${{ matrix.mc }}/*/build/libs/solosync-${{ matrix.mc }}-*-*.jar; do
             case "$jar" in
               *-sources.jar|*-dev.jar|*-dev-shadow.jar) continue ;;
             esac
+            verify_jar "$jar"
             cp "$jar" dist-ci/
           done
           ls -lh dist-ci/

@@ -60,6 +60,7 @@ jar {
                 'Implementation-Title'    : rootProject.mod_name,
                 'Implementation-Version'  : rootProject.mod_version,
                 'Implementation-Vendor'   : rootProject.mod_author,
+                'License'                 : rootProject.mod_license,
                 'FMLCorePlugin'              : 'io.github.speechlessmanbilibili.solosync.forge112.SoloSyncEarlyMixinLoader',
                 'FMLCorePluginContainsFMLMod': 'true',
                 'ForceLoadAsMod'             : 'true'
@@ -67,6 +68,16 @@ jar {
     }
     from(rootProject.file('../../LICENSE')) {
         rename { "LICENSE_${rootProject.mod_id}" }
+    }
+    from(rootProject.file('../../LICENSE')) {
+        into 'META-INF'
+    }
+    from(rootProject.file('../../LICENSES/LicenseRef-SoloSync-Branding.txt')) {
+        into 'META-INF'
+        rename { 'LICENSE-ASSETS.txt' }
+    }
+    from(rootProject.file('../../TRADEMARKS.md')) {
+        into 'META-INF'
     }
     finalizedBy 'reobfJar'
 }

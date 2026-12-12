@@ -195,7 +195,12 @@ gh attestation verify solosync-<mc>-<ver>-<loader>.jar --repo Speechlessmanbilib
 
 See [SECURITY.md](SECURITY.md) for verification details and reporting impersonated builds.
 
-## License & Branding
+## License
 
-- Source code, localizations, and documentation are licensed strictly under the standard [MIT License](LICENSE) (`MIT`) with no extra code restrictions.
-- Official icon artwork (`docs/icon.png` and `versions/**/assets/solosync/icon.png`) is excluded from MIT and remains All Rights Reserved to prevent impersonation; file-level copyright and license boundaries (including upstream Apache-2.0 Gradle Wrapper files) are declared in [REUSE.toml](REUSE.toml) and `LICENSES/`. See [TRADEMARKS.md](TRADEMARKS.md) for branding and anti-impersonation guidelines.
+Source code, localizations, and documentation are licensed under the [MIT License](LICENSE).
+
+The official SoloSync icon (`docs/icon.png` and `versions/**/assets/solosync/icon.png`) is All Rights Reserved and excluded from MIT. See [TRADEMARKS.md](TRADEMARKS.md), [REUSE.toml](REUSE.toml), and `LICENSES/` for details.
+
+---
+
+*Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.*

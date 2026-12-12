@@ -53,10 +53,24 @@ processResources {
 jar {
     manifest {
         attributes([
-                'MixinConfigs': "${rootProject.mod_id}.mixins.json"
+                'Implementation-Title'  : rootProject.mod_name,
+                'Implementation-Version': rootProject.mod_version,
+                'Implementation-Vendor' : rootProject.mod_author,
+                'License'               : rootProject.mod_license,
+                'MixinConfigs'          : "${rootProject.mod_id}.mixins.json"
         ])
     }
     from(rootProject.file('../../LICENSE')) {
         rename { "LICENSE_${rootProject.mod_id}" }
+    }
+    from(rootProject.file('../../LICENSE')) {
+        into 'META-INF'
+    }
+    from(rootProject.file('../../LICENSES/LicenseRef-SoloSync-Branding.txt')) {
+        into 'META-INF'
+        rename { 'LICENSE-ASSETS.txt' }
+    }
+    from(rootProject.file('../../TRADEMARKS.md')) {
+        into 'META-INF'
     }
 }

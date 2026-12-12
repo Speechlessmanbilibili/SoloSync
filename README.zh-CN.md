@@ -28,15 +28,15 @@
 
 可直接前往 [GitHub Releases](https://github.com/Speechlessmanbilibili/SoloSync/releases) 页面获取各版本预构建产物：
 
-| Minecraft 版本 | 支持加载器 | Java 要求 | 备注 |
-| --- | --- | --- | --- |
-| 1.12.2 | Forge | Java 8 及以上 | 需安装 `MixinBooter`（兼容 Cleanroom） |
-| 1.16.5 | Fabric、Forge | Java 8 及以上 | Fabric 版原生兼容 1.16.2～1.16.5 与 Combat Test 8c（`1.16.3-combat.8.c` 与 `1.16_combat-6`） |
-| 1.20.1 | Fabric、Forge | Java 17 及以上 | 无强制第三方依赖 |
-| 1.21.1 | Fabric、NeoForge | Java 21 及以上 | 无强制第三方依赖 |
-| 26.1.2（兼容 26.1.x） | Fabric、NeoForge | Java 25 及以上 | 无强制第三方依赖 |
-| 26.3 | Fabric、NeoForge | Java 25 及以上 | 无强制第三方依赖 |
-| 26.4 | Fabric、NeoForge | Java 25 及以上 | 无强制第三方依赖 |
+| Minecraft 版本      | 支持加载器           | Java 要求     | 备注                                                                                 |
+| ----------------- | --------------- | ----------- | ---------------------------------------------------------------------------------- |
+| 1.12.2            | Forge           | Java 8 及以上  | 需安装 `MixinBooter`（兼容 Cleanroom）                                                    |
+| 1.16.5            | Fabric、Forge    | Java 8 及以上  | Fabric 版原生兼容 1.16.2～1.16.5 与 Combat Test 8c（`1.16.3-combat.8.c` 与 `1.16_combat-6`） |
+| 1.20.1            | Fabric、Forge    | Java 17 及以上 | 无强制第三方依赖                                                                           |
+| 1.21.1            | Fabric、NeoForge | Java 21 及以上 | 无强制第三方依赖                                                                           |
+| 26.1.2（兼容 26.1.x） | Fabric、NeoForge | Java 25 及以上 | 无强制第三方依赖                                                                           |
+| 26.3              | Fabric、NeoForge | Java 25 及以上 | 无强制第三方依赖                                                                           |
+| 26.4              | Fabric、NeoForge | Java 25 及以上 | 无强制第三方依赖                                                                           |
 
 ## 核心特性
 
@@ -195,7 +195,12 @@ gh attestation verify solosync-<mc>-<ver>-<loader>.jar --repo Speechlessmanbilib
 
 更多校验方式与假冒分发反馈渠道见 [SECURITY.md](SECURITY.md)。
 
-## 开源许可与权属边界
+## 开源许可
 
-- 本项目源代码、本地化词条与文档严格以标准 [MIT License](LICENSE)（`MIT`）开源，不对代码使用与二次开发附加任何额外限制。
-- 官方图标美术资产（`docs/icon.png` 与 `versions/**/assets/solosync/icon.png`）明确排除在 MIT 授权范围之外并保留全部权利，用于防止修改版冒充官方；仓库内所有文件的精细权属与许可（含上游 Apache-2.0 协议的 Gradle Wrapper）均声明于 [REUSE.toml](REUSE.toml) 与 `LICENSES/`，防冒充与来源区分说明见 [TRADEMARKS.md](TRADEMARKS.md)。
+本项目源代码、本地化词条与文档采用 [MIT License](LICENSE) 开源。
+
+官方图标（`docs/icon.png` 与 `versions/**/assets/solosync/icon.png`）保留全部权利，不在 MIT 授权范围内。具体说明与各文件许可信息见 [TRADEMARKS.md](TRADEMARKS.md)、[REUSE.toml](REUSE.toml) 与 `LICENSES/`。
+
+---
+
+*非 Minecraft 官方产品，未经 Mojang 或 Microsoft 批准或与其相关联。*
