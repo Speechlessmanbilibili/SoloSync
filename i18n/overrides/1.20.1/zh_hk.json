@@ -1,0 +1,3 @@
+{
+  "solosync.configuration.tickLockstep.tooltip": "在純單人內置伺服器穩定運行時，讓伺服器與客戶端按1比1交替推進並同步對齊客戶端計時器相位，消除拍頻抖動，開啟區域網絡時自動停用。"
+}

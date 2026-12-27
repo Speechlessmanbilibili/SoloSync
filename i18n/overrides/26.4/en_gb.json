@@ -1,0 +1,4 @@
+{
+  "solosync.configuration.mobAnimation.tooltip": "Smooth mob body and head easing, plus Ghast and Wither animation refinements.",
+  "solosync.configuration.vanillaFixes.tooltip": "Fixes for 26.4 frozen /tick step snapback, creative-attack break delay, rapid input bounce, inventory 3D previews, Display interpolation, and Hoglin/Shulker animations."
+}

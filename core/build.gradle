@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'io.github.speechlessmanbilibili.solosync'
-version = '1.3.1'
+version = '1.3.2'
 
 java {
     // 核心模块固定输出 Java 8 字节码，便于 1.12.2、1.16.5、1.20.1、1.21.1、26.1.2、26.3 与 26.4 全版本共享
@@ -49,10 +49,10 @@ test {
 }
 
 // =========================================================================
-// 四语本地化单一源头（i18n/）自动分发与漂移校验任务
+// 六语本地化单一源头（i18n/）自动分发与漂移校验任务
 // =========================================================================
 def repoRootDir = projectDir.parentFile
-def i18nLocales = ['en_us', 'zh_cn', 'zh_tw', 'lzh']
+def i18nLocales = ['en_us', 'en_gb', 'zh_cn', 'zh_tw', 'zh_hk', 'lzh']
 def langTargets = [
         '1.12.2': [dir: new File(repoRootDir, 'versions/1.12.2/forge/src/main/resources/assets/solosync/lang'), format: 'lang'],
         '1.16.5': [dir: new File(repoRootDir, 'versions/1.16.5/common/src/main/resources/assets/solosync/lang'), format: 'json'],
@@ -126,7 +126,7 @@ def loadMergedLangEntries = { String version, String locale ->
 
 tasks.register('syncLang') {
     group = 'solosync'
-    description = '从 i18n/ 单一源头重新生成全部七个版本的四语语言文件（UTF-8 + LF）'
+    description = '从 i18n/ 单一源头重新生成全部七个版本的六语语言文件（UTF-8 + LF）'
     doLast {
         int written = 0
         langTargets.each { version, spec ->
@@ -139,13 +139,13 @@ tasks.register('syncLang') {
                 written++
             }
         }
-        logger.lifecycle("[SoloSync] 已从 i18n/ 同步生成 ${written} 份四语语言文件。")
+        logger.lifecycle("[SoloSync] 已从 i18n/ 同步生成 ${written} 份六语语言文件。")
     }
 }
 
 tasks.register('checkLang') {
     group = 'verification'
-    description = '校验 i18n/ 基础词条完整性以及七个版本共 28 份语言文件无漂移'
+    description = '校验 i18n/ 基础词条完整性以及七个版本共 42 份语言文件无漂移'
     doLast {
         def slurper = new groovy.json.JsonSlurper()
         Set<String> refKeys = null
@@ -188,9 +188,9 @@ tasks.register('checkLang') {
             }
         }
         if (!mismatches.isEmpty()) {
-            throw new GradleException("四语语言文件漂移校验失败:\n - " + mismatches.join('\n - '))
+            throw new GradleException("六语语言文件漂移校验失败:\n - " + mismatches.join('\n - '))
         }
-        logger.lifecycle("[SoloSync] 四语语言源头与 28 份目标文件全部校验一致（共 ${refKeys.size()} 项词条）。")
+        logger.lifecycle("[SoloSync] 六语语言源头与 42 份目标文件全部校验一致（共 ${refKeys.size()} 项词条）。")
     }
 }
 
